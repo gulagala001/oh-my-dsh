@@ -16,9 +16,9 @@ const entriesFor = (slots, name, accept) => ({ ctx: slots.ctx,
 const sections = { agents: '子智能体与任务', jobs: '后台进程', sources: '来源', outputs: '输出内容' };
 
 function ResourceOverview({ variant = 'summary', overview, panels = [] }) {
-  if (variant === 'summary') return <nav aria-label="会话资源">{Object.entries(sections).map(([section, label]) =>
+  if (variant === 'summary') return <nav aria-label="会话资源">{Object.entries(sections).filter(([section]) => section !== 'jobs' || overview.hasJobs).map(([section, label]) =>
     <Button key={section} size="sm" variant="ghost" onClick={() => overview.openPage(section)}>{label} · {
-      section === 'agents' ? overview.rows.length : section === 'jobs' ? overview.allJobs.length : overview[section].length}</Button>)}</nav>;
+      section === 'agents' ? overview.rows.length : section === 'jobs' ? overview.jobs.length : overview[section].length}</Button>)}</nav>;
   if (variant === 'detail') return <div><Button size="sm" onClick={() => overview.openPage('agents')}>返回子智能体</Button> {overview.detail.label}</div>;
   if (variant === 'agents') return <>{panels.map(panel => <section key={panel.id}><h3>{panel.title}</h3>{panel.content}</section>)}
     {overview.rows.map(row => <Button key={row.id} size="sm" variant="ghost" disabled={!row.available || !childAddress(row)} onClick={() => overview.openAgent(row)}>{row.label} · {row.status}</Button>)}
@@ -132,12 +132,15 @@ export function applySessionOverview(ctx) {
         for (const issue of agents.projectionIssues) if (issue.state === 'idle') refreshProjection(issue.id);
       }, [agents.projectionIssues, refreshProjection]);
       const data = useMemo(() => {
-        const rows = agents.rows.map(row => ({ ...row, rootId: sessionId }));
-        const allJobs = jobsState?.rows?.[sessionId] ?? [];
+        const rows = agents.rows.map(row => ({ ...row, rootId: sessionId }))
+          .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+        const commands = (jobsState?.rows?.[sessionId] ?? []).filter(job => ['bash', 'pwsh'].includes(job.kind));
+        const jobs = commands.filter(job => job.status === 'running')
+          .sort((a, b) => b.startedAt - a.startedAt);
         return { ...agents, rows, active: rows.filter(row => ['running', 'provisioning'].includes(row.status)),
           context: props, ready: Boolean(durable), refreshProjection,
-          outputs: durable?.outputs ?? [], sources: durable?.sources ?? [],
-          allJobs, jobs: allJobs.filter(job => ['bash', 'pwsh'].includes(job.kind)), whalePath,
+          outputs: durable?.outputs?.toReversed() ?? [], sources: durable?.sources?.toReversed() ?? [],
+          jobs, hasJobs: commands.length > 0, whalePath,
           openAgent, openPage: section => openPage(sessionId, section), openJob: id => openPage(sessionId, 'jobs', { jobId: id }),
           openMainAgent: row => scope.uiWorkspace.openSession({ parentSessionId: row.parentId, childSessionId: row.id, mode: row.mode }),
           addSources: () => addSources(sessionId),
@@ -150,7 +153,7 @@ export function applySessionOverview(ctx) {
         };
       }, [agents, jobsState, sessionId, durable, refreshProjection]);
       const computerActive = useSyncExternalStore(subscribe, () => activeComputers.has(sessionId));
-      const hasContent = Boolean(data.outputs.length || data.sources.length || data.rows.length || data.teams.length || data.workflows.length || data.allJobs.length || computerActive);
+      const hasContent = Boolean(data.outputs.length || data.sources.length || data.rows.length || data.teams.length || data.workflows.length || data.jobs.length || computerActive);
       const blank = sessions.byId?.[sessionId]?.blank === true;
       useLayoutEffect(() => {
         if (summaryPanel.container) summaryPanel.observeContent(blank, data.ready, hasContent, durable?.createdAt);
@@ -171,7 +174,7 @@ export function applySessionOverview(ctx) {
         </svg>
       </Button>;
       return docked ? <>{button}{createPortal(content, summaryPanel.container)}</> : <Menu anchor={button} open={open}
-        items={Object.entries(sections).map(([id, label]) => ({ id, label }))} onSelect={section => { setPopover(false); openPage(sessionId, section); }}
+        items={Object.entries(sections).filter(([id]) => id !== 'jobs' || data.hasJobs).map(([id, label]) => ({ id, label }))} onSelect={section => { setPopover(false); openPage(sessionId, section); }}
         onClose={() => setPopover(false)} align="end" portal/>;
     }
     scope.slots.inject('conversation.session.header.utilities', () => scope.slots.register({
@@ -222,7 +225,7 @@ export function applySessionOverview(ctx) {
       const rows = useMemo(() => jobsNative.ordered(state?.rows?.[sessionId] ?? []), [state?.rows?.[sessionId]]);
       const [expanded, setExpanded] = useState(tab.navigation?.params?.jobId), [armed, setArmed] = useState(null), [error, setError] = useState(null), [now, setNow] = useState(Date.now);
       const [settledOpen, setSettledOpen] = useState(undefined), [clearedKeys, setClearedKeys] = useState(() => new Set());
-      const liveRows = rows.filter(jobsNative.isLive), settledRows = rows.filter(job => !jobsNative.isLive(job) && !clearedKeys.has(String(job.id)));
+      const liveRows = rows.filter(jobsNative.isLive).sort((a, b) => b.startedAt - a.startedAt), settledRows = rows.filter(job => !jobsNative.isLive(job) && !clearedKeys.has(String(job.id)));
       const settledExpanded = settledOpen ?? liveRows.length === 0;
       useEffect(() => scope.jobs.watchRows(sessionId), [sessionId]);
       useEffect(() => {

@@ -111,3 +111,15 @@ test('durable workflows distinguish omitted, empty and named phases like the nat
   assert.deepEqual(phases.map(phase => [phase.phase, phase.members.map(member => member.seq)]), [[null, [0, 5]], ['', [1, 4]], ['missing', [2]], ['分析', [3]]]);
   assert.equal(new Set(phases.map(phase => phase.key)).size, 4);
 });
+
+test('projection replay moves a re-presented output or attachment to its latest observation', () => {
+  let state = initial();
+  for (const [index, name] of ['first', 'second', 'first'].entries()) {
+    state = foldOverview(state, { type: 'deliverables/presented', seq: index * 2, time: 100 + index * 2,
+      data: { files: [{ path: '/owned/' + name }] } });
+    state = foldOverview(state, { type: 'user/message', surfaceOp: 'append', seq: index * 2 + 1, time: 101 + index * 2,
+      data: { content: [{ type: 'file', attachment: { attachmentId: name, name } }] } });
+  }
+  assert.deepEqual(state.outputs.map(row => [row.label, row.observedAt]), [['second', 102], ['first', 104]]);
+  assert.deepEqual(state.sources.map(row => [row.label, row.observedAt]), [['second', 103], ['first', 105]]);
+});

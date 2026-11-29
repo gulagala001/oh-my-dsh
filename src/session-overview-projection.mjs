@@ -15,7 +15,14 @@ function mutationPath(name, raw) {
     || args.command === 'insert' && Number.isInteger(args.insert_line) && args.insert_line >= 0 && typeof args.new_str === 'string')) return pathValue(args.path);
   return null;
 }
-const merge = (items, added) => [...new Map([...items, ...added].map(item => [item.id, item])).values()];
+function mergeResources(items, added, time) {
+  const resources = new Map(items.map(item => [item.id, item]));
+  for (const item of added) {
+    resources.delete(item.id);
+    resources.set(item.id, { ...item, observedAt: time });
+  }
+  return [...resources.values()];
+}
 export function foldOverview(state, event) {
   const data = event.data;
   if (event.type === 'working-directory/change') return { ...state,
@@ -29,7 +36,7 @@ export function foldOverview(state, event) {
       if (block.type === 'image') sources.push({ id: `image:${attachment.attachmentId}`, kind: 'image', label: attachment.name || '图片', attachment });
       if (block.type === 'file') sources.push({ id: `file:${attachment.attachmentId}`, kind: 'file', label: attachment.name, file: attachment });
     }
-    return sources.length ? { ...state, sources: merge(state.sources, sources) } : state;
+    return sources.length ? { ...state, sources: mergeResources(state.sources, sources, event.time) } : state;
   }
   if (event.seq < state.inheritedEventCount) return state;
   if (event.type === 'assistant/message' && event.surfaceOp === 'append') {
@@ -47,21 +54,21 @@ export function foldOverview(state, event) {
     if (!data.message?.isError) {
       const files = (data.message?.content ?? []).filter(block => block.type === 'file' && block.attachment?.attachmentId)
         .map(({ attachment }) => ({ id: `delivery:${attachment.attachmentId}:${attachment.name}`, kind: 'file', file: attachment, label: attachment.name }));
-      if (files.length) state = { ...state, outputs: merge(state.outputs, files) };
+      if (files.length) state = { ...state, outputs: mergeResources(state.outputs, files, event.time) };
     }
     const id = data.message?.source?.callId, argumentPath = Object.hasOwn(state.calls, id) ? state.calls[id] : undefined;
     if (!argumentPath) return state;
     const calls = { ...state.calls }; delete calls[id];
     if (data.message.isError) return { ...state, calls };
     const path = data.meta && Object.hasOwn(data.meta, 'path') ? typeof data.meta.path === 'string' && absolute(data.meta.path) ? data.meta.path : absolute(argumentPath) ? argumentPath : null : argumentPath;
-    return { ...state, calls, outputs: path ? merge(state.outputs, [{ id: path, path, label: path.split(/[\\/]/).at(-1) }]) : state.outputs };
+    return { ...state, calls, outputs: path ? mergeResources(state.outputs, [{ id: path, path, label: path.split(/[\\/]/).at(-1) }], event.time) : state.outputs };
   }
   if (event.type === 'deliverables/presented') {
     const files = (data.files ?? []).filter(file => pathValue(file.path)).map(file => {
       const path = resolveFilePath(directoryAt(state.directories), file.path);
       return { ...file, path, id: path, label: file.title || path.split(/[\\/]/).at(-1) };
     });
-    return files.length ? { ...state, outputs: merge(state.outputs, files) } : state;
+    return files.length ? { ...state, outputs: mergeResources(state.outputs, files, event.time) } : state;
   }
   if (event.type === 'turn/end') {
     state = { ...state, outcome: data.reason?.kind ?? null };
@@ -96,7 +103,7 @@ export function installOverviewProjection(ctx) {
   const view = z.object({ createdAt: z.number().optional(), sources: z.array(z.any()), outputs: z.array(z.any()), workflows: z.array(z.any()),
     directories: z.array(z.object({ seq: z.number().int(), cwd: z.string() })), activity: z.string().optional(), outcome: z.string().nullable().optional() });
   const schema = view.extend({ inheritedEventCount: z.number(), turn: z.number().optional(), calls: z.record(z.string(), z.string()) });
-  ctx.sessionProjections.register({ key: 'omdOverview', stateVersion: 5, stateSchema: schema,
+  ctx.sessionProjections.register({ key: 'omdOverview', stateVersion: 6, stateSchema: schema,
     init: (header, inheritedEventCount) => ({ inheritedEventCount, createdAt: header.createdAt, sources: [], outputs: [], workflows: [], calls: {},
       directories: header.cwd ? [{ seq: -1, cwd: header.cwd }] : [] }), apply: foldOverview,
     wire: { viewSchema: view, view: ({ createdAt, sources, outputs, workflows, directories, activity, outcome }) => ({ createdAt, sources, outputs, workflows, directories, ...(activity ? { activity } : {}), ...(outcome !== undefined ? { outcome } : {}) }) },

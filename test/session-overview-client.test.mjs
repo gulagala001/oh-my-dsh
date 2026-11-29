@@ -41,11 +41,11 @@ async function fixture(t, state, chat = { nodes: { values: () => [] } }, events 
   slots.register({ name: 'conversation.session.header.actions', id: 'subagent-catalog', key: 'catalog' }, () => React.createElement('span', null, 'Native catalog'));
   const refreshCalls = [], deferred = new Map();
   const replace = (id, snapshot) => sessions.set({ ...sessions.getSnapshot(), projectionsBySession: { ...sessions.getSnapshot().projectionsBySession, [id]: snapshot } });
-  const opened = [];
+  const opened = [], jobs = store({ rows: {} });
   const ctx = { slots, sidebarRight: { openTabIn(...args) { opened.push(args); } },
     effect(fn) { const dispose = fn(); if (typeof dispose === 'function') cleanups.push(dispose); }, inject(_keys, fn) { fn(ctx); },
     locale: { register: () => () => {}, bind: () => key => key },
-    jobs: { state: store({ rows: {} }), watchRows: () => () => {} },
+    jobs: { state: jobs, watchRows: () => () => {} },
     sessions: { binding: () => ({ eventSource: { subscribe: () => () => {}, getSnapshot: () => { eventReads++; return eventSnapshot; } } }),
       refreshProjections(id) {
         refreshCalls.push(id); const operation = Promise.withResolvers(); deferred.set(id, operation);
@@ -81,7 +81,7 @@ async function fixture(t, state, chat = { nodes: { values: () => [] } }, events 
   const render = showMonitor => act(() => root.render(React.createElement(React.Fragment, null, React.createElement(Header, props),
     showMonitor && React.createElement(Monitor, { ...props, usePresentation: select => select({ activeTaskIds: [] }) }), React.createElement(Native, props), ...pages.map((Page, index) => React.createElement(Page, { ...props, key: index })))));
   await render(false);
-  return { render, opened, provideComputer: () => provide(ComputerOverview), get latest() { return latest; }, get scans() { return { events: eventReads, chat: chatReads }; }, refreshCalls, replace, dom,
+  return { render, opened, jobs, provideComputer: () => provide(ComputerOverview), get latest() { return latest; }, get scans() { return { events: eventReads, chat: chatReads }; }, refreshCalls, replace, dom,
     async resolve(id, values) { await act(async () => { replace(id, { state: 'ready', error: null, values }); deferred.get(id)?.resolve(); }); } };
 }
 
@@ -134,6 +134,7 @@ test('without a computer presenter the same overview opens jobs and keeps its re
   assert.match(document.body.textContent, /Reviewer/);
   assert.match(document.body.textContent, /notes.md/);
   assert.match(document.body.textContent, /report.md/);
+  await act(() => f.jobs.set({ rows: { root: [{ id: 'done', kind: 'bash', status: 'completed', startedAt: 1 }] } }));
   await act(() => header()[0].click());
   await act(() => [...document.querySelectorAll('button')].find(button => button.textContent === '后台进程').click());
   assert.deepEqual(f.opened[0].slice(0, 2), ['root', 'omd-jobs']);
@@ -152,4 +153,24 @@ test('the mounted monitor owns the only overview trigger and unloading restores 
   assert.equal(buttons().length, 1); assert(buttons()[0].hasAttribute('data-rea-header'));
   await f.render(false);
   assert.equal(buttons().length, 1); assert(buttons()[0].querySelector('svg')); assert.equal(buttons()[0].textContent, '');
+});
+
+test('overview orders resources and shows only running shell jobs, newest first', async t => {
+  const resources = { ...emptyOverview(), outputs: [{ id: 'old-output' }, { id: 'new-output' }],
+    sources: [{ id: 'old-source' }, { id: 'new-source' }] };
+  const f = await fixture(t, { byId: {}, projectionsBySession: { root: { state: 'ready', values: { omdOverview: resources } } } });
+  const rows = [
+    { id: 'old', kind: 'bash', status: 'running', startedAt: 100 },
+    { id: 'new', kind: 'pwsh', status: 'running', startedAt: 300 },
+    { id: 'failed', kind: 'bash', status: 'failed', startedAt: 350 },
+    { id: 'stopping', kind: 'bash', status: 'stopping', startedAt: 450 },
+    { id: 'workflow', kind: 'workflow', status: 'running', startedAt: 500 },
+  ];
+  await act(() => f.jobs.set({ rows: { root: rows } }));
+  assert.deepEqual(f.latest.jobs.map(row => row.id), ['new', 'old']);
+  assert.deepEqual(f.latest.outputs.map(row => row.id), ['new-output', 'old-output']);
+  assert.deepEqual(f.latest.sources.map(row => row.id), ['new-source', 'old-source']);
+  await act(() => f.jobs.set({ rows: { root: rows.map(row => ({ ...row, status: 'completed' })) } }));
+  assert.deepEqual(f.latest.jobs, []);
+  assert.equal(f.latest.hasJobs, true);
 });

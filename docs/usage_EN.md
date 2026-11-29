@@ -33,7 +33,7 @@ The right-sidebar **OMD Console** has five pages, also linked from the input inf
 
 ## Tasks and progress
 
-**Conversation overview** opens when a new chat first has an output, source, subagent, background process or computer session. It stays open until you close it. Use the header button to toggle it or drag its edge to resize. Turn off auto-open in Settings → Oh My DSH → Features.
+The overview opens when a chat first has activity. Use the header icon to toggle it, or drag its edge to resize. Newest entries appear first. Background processes lists running jobs, with history behind the arrow. Turn off auto-open under Settings → Oh My DSH → Features.
 
 State your goal, material, scope and completion criteria. For multi-step work, `todo_write` records your words and derived tasks; `verify_link` attaches each task's check commands and results.
 

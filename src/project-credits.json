@@ -218,8 +218,8 @@
       "license": "Original upstream rights apply",
       "notice": "vendor/opencu/THIRD_PARTY_NOTICES.md",
       "provenance": "https://github.com/gulagala001/opencu/blob/main/src/client/rea/provenance.json",
-      "version": "SHA256:077d987e97b4647ca2590372d33c8c1cbeb15cecbf18563919a6f7ab121fc4fc",
-      "sourceSha256": "077d987e97b4647ca2590372d33c8c1cbeb15cecbf18563919a6f7ab121fc4fc",
+      "version": "SHA256:0b8cc8c918bdb054caf6c3d77ca9007f66ab39fe566c88940bc91eb32a98daf4",
+      "sourceSha256": "0b8cc8c918bdb054caf6c3d77ca9007f66ab39fe566c88940bc91eb32a98daf4",
       "group": "sources"
     },
     {
