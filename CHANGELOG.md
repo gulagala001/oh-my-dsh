@@ -1,3 +1,31 @@
+# Oh My DSH 1.9.8 · DSH 0.2.2-rc.5
+
+[中文](#zh-198) · [English](#en-198)
+
+<a id="zh-198"></a>
+
+## 中文
+
+### 问题修复
+
+- 标题栏恢复列表图标；点开后可在独立面板中查看输出、来源和后台进程。
+
+<a id="en-198"></a>
+
+## English
+
+### Bug fixes
+
+- The header list icon opens a separate panel for outputs, sources and background jobs.
+
+## 安装 / Installation
+
+DSH **0.2.2 rc.3 / rc.4 / rc.5** · Node.js **24.9.0+**
+
+[固定安装包 / Install package](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.8/oh-my-dsh-0.2.2-rc.5.omd.1.9.8.tgz) · [安装指南 / Installation guide](https://github.com/gulagala001/oh-my-dsh/blob/main/docs/install.md) · [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.8/SHA256SUMS)
+
+---
+
 # Oh My DSH 1.9.7 · DSH 0.2.2-rc.5
 
 [中文](#zh-197) · [English](#en-197)

@@ -54,6 +54,8 @@ async function fixture(t, state, chat = { nodes: { values: () => [] } }, events 
       } },
     sidebarRightTabs: { get: () => null, register: () => () => {} },
   };
+  slots.register({ name: 'conversation.session.header.utilities', id: 'opencu.monitoring' },
+    props => props.overview && React.createElement('button', { 'aria-label': '会话总览', 'data-rea-header': true }));
   const eventSnapshot = { entries: events };
   const provide = module.exports.applySessionOverview(ctx);
   const ComputerOverview = props => {
@@ -75,8 +77,11 @@ async function fixture(t, state, chat = { nodes: { values: () => [] } }, events 
     dom.window.close();
     for (const [key, descriptor] of globals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }
   });
-  await act(() => root.render(React.createElement(React.Fragment, null, React.createElement(Header, props), React.createElement(Native, props), ...pages.map((Page, index) => React.createElement(Page, { ...props, key: index })))));
-  return { opened, provideComputer: () => provide(ComputerOverview), get latest() { return latest; }, get scans() { return { events: eventReads, chat: chatReads }; }, refreshCalls, replace, dom,
+  const Monitor = slots.entries('conversation.session.header.utilities').find(entry => entry.options.id === 'opencu.monitoring').component;
+  const render = showMonitor => act(() => root.render(React.createElement(React.Fragment, null, React.createElement(Header, props),
+    showMonitor && React.createElement(Monitor, { ...props, usePresentation: select => select({ activeTaskIds: [] }) }), React.createElement(Native, props), ...pages.map((Page, index) => React.createElement(Page, { ...props, key: index })))));
+  await render(false);
+  return { render, opened, provideComputer: () => provide(ComputerOverview), get latest() { return latest; }, get scans() { return { events: eventReads, chat: chatReads }; }, refreshCalls, replace, dom,
     async resolve(id, values) { await act(async () => { replace(id, { state: 'ready', error: null, values }); deferred.get(id)?.resolve(); }); } };
 }
 
@@ -138,4 +143,13 @@ test('without a computer presenter the same overview opens jobs and keeps its re
   await act(() => remove());
   assert.equal(header().length, 1); assert.match(document.body.textContent, /notes.md/);
   assert.deepEqual(f.refreshCalls, []);
+});
+
+test('the mounted monitor owns the only overview trigger and unloading restores the icon fallback', async t => {
+  const f = await fixture(t, { byId: {}, projectionsBySession: { root: { state: 'ready', values: { omdOverview: emptyOverview() } } } });
+  const buttons = () => [...f.dom.window.document.querySelectorAll('button[aria-label="会话总览"]')];
+  await f.render(true);
+  assert.equal(buttons().length, 1); assert(buttons()[0].hasAttribute('data-rea-header'));
+  await f.render(false);
+  assert.equal(buttons().length, 1); assert(buttons()[0].querySelector('svg')); assert.equal(buttons()[0].textContent, '');
 });

@@ -57,7 +57,7 @@ export function applySessionOverview(ctx) {
     return <Component {...props}/>;
   }
   const states = new Map(), listeners = new Set(), composers = new Map(), chatActions = new Map();
-  const activeComputers = new Set();
+  const activeComputers = new Set(), monitorOwners = new Map();
   const notify = () => { for (const listener of listeners) listener(); };
   const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
   const useOverview = sessionId => useSyncExternalStore(subscribe, () => states.get(sessionId));
@@ -161,9 +161,15 @@ export function applySessionOverview(ctx) {
       const docked = Boolean(summaryPanel.container);
       const open = docked ? summaryPanel.open : popover;
       useEffect(() => { setPopover(false); }, [sessionId, docked]);
+      const hasMonitor = useSyncExternalStore(subscribe, () => monitorOwners.has(sessionId));
+      if (hasMonitor) return null;
       const content = <div className="omd-overview-content"><Overview sessionId={sessionId} overview={data}/></div>;
-      const button = <Button size="sm" variant="ghost" aria-label="会话总览" aria-expanded={open}
-        aria-haspopup={docked ? undefined : 'menu'} onClick={() => docked ? summaryPanel.toggle() : setPopover(value => !value)}>会话总览</Button>;
+      const button = <Button size="sm" variant="ghost" aria-label="会话总览" title="会话总览" aria-expanded={open} aria-pressed={open}
+        aria-haspopup={docked ? undefined : 'menu'} onClick={() => docked ? summaryPanel.toggle() : setPopover(value => !value)}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5">
+          <circle cx="4" cy="6" r="2"/><circle cx="4" cy="14" r="2"/><path d="M9 6h8M9 14h8" strokeLinecap="round"/>
+        </svg>
+      </Button>;
       return docked ? <>{button}{createPortal(content, summaryPanel.container)}</> : <Menu anchor={button} open={open}
         items={Object.entries(sections).map(([id, label]) => ({ id, label }))} onSelect={section => { setPopover(false); openPage(sessionId, section); }}
         onClose={() => setPopover(false)} align="end" portal/>;
@@ -175,16 +181,27 @@ export function applySessionOverview(ctx) {
       const slots = entriesFor(scope.slots, 'conversation.session.header.utilities', entry => entry.options.id === 'opencu.monitoring');
       return decorateSlotComponent(slots, 'conversation.session.header.utilities', () => true, original => {
         const Original = original.component;
-        // Keep OpenCU's native monitor and controls, including its standalone
-        // fallback. Only active computer work contributes to auto-opening OMD.
+        // The monitor supplies the original REA header icon and card together.
+        // Keep its shadow host separate so unloading it reveals the fallback.
         return function ComputerMonitor(props) {
+          const { sessionId } = props;
+          const data = useOverview(sessionId), panel = usePanel(sessionId);
+          const [target, attach] = useState(null);
+          useLayoutEffect(() => {
+            const owner = {};
+            monitorOwners.set(sessionId, owner); notify();
+            return () => {
+              if (monitorOwners.get(sessionId) === owner) { monitorOwners.delete(sessionId); notify(); }
+            };
+          }, [sessionId]);
           const active = props.usePresentation(value => value.activeTaskIds.includes(props.sessionId));
           useLayoutEffect(() => {
             if (!active) return;
             activeComputers.add(props.sessionId); notify();
             return () => { activeComputers.delete(props.sessionId); notify(); };
           }, [active, props.sessionId]);
-          return <Original {...props}/>;
+          return <>{panel.container && createPortal(<div className="omd-overview-native" ref={attach}/>, panel.container)}
+            <Original {...props} overview={data} summaryPanel={panel.container && target ? { ...panel, container: target } : undefined}/></>;
         };
       });
     });
