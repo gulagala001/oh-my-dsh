@@ -6,7 +6,7 @@ Workflow 用 DSH 原生的子智能体、工具循环、会话和后台任务，
 
 工作流的运行时、工具、阶段面板和输出预算来自 [DSH Workflow](https://github.com/gulagala001/dsh-workflow/releases)（`dsh-workflow-plus`），OMD 把它接进 Ultra 和工具入口。单独装的和 OMD 内置的共用一套运行时。
 
-会话标题旁的子智能体入口显示任务名和 Workflow 当前阶段，展开能看到阶段分组、成员和执行状态。`agent()` 的 `label` 同时是进度名和子智能体名，不写就用任务摘要。
+原生会话面板显示工作流数量、状态和时间。展开工作流可按阶段查看成员，点击成员进入对话，或打开完整工作流。没有原生活动服务时，从会话总览查看。`agent()` 的 `label` 同时是进度名和子智能体名，不写就用任务摘要。
 
 ## Ultra
 
@@ -59,6 +59,8 @@ return await pipeline(args, name => agent(`检查模块 ${name}`, { label: name 
 `agentType` 填 DSH 注册过的智能体预设 id，`general-purpose` 继承当前预设，比如 `omd-ptc` 用 PTC 工具。未注册的会直接报错。
 
 ## 保存、嵌套与续跑
+
+原生时间线展示任务进展，原生会话续跑处理宿主重启导致的中断。两者都不是工作流检查点；OMD 不会自动开启这些实验功能，也不会替你重复执行已取消的工作流。
 
 每次调用返回 `runId`、`scriptPath` 和 `transcriptDir`。改完返回的脚本可以用 `scriptPath` 再调；放在 `.omd/workflows/<name>.js` 的脚本可以用 `name` 调。`script`、`scriptPath`、`name` 每次只选一个。
 

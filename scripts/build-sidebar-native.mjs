@@ -42,6 +42,18 @@ source=replaceExactly(source,'function WorkspaceBrowser({','function WorkspaceBr
 source=replaceExactly(source,'function FlatList({','function FlatList({omdAllowReorder,','flat row ordering');
 source=replaceExactly(source,'function ViewOptionsMenu({','function ViewOptionsMenu({omdSection,','section view options');
 source=replaceExactly(source,'exports.apply=apply;','exports.WorkspaceBrowser=WorkspaceBrowser;exports.styles=WorkspaceBrowser_module_css_default;exports.ViewOptionsMenu=ViewOptionsMenu;exports.visibleSessionIds=visibleSessionIds;exports.apply=apply;','workspace exports');
+// RC1 distinguishes failed unread turns and keeps the unread reminder
+// alongside live activity. Both the tree and search build their own rows.
+for (const field of ['pinned', 'archived']) {
+  const prefix = 'completed:status?.completionUnread===true,';
+  source = replaceExactly(source, prefix + field + ':', prefix + 'failed:status?.completionFailed===true,' + field + ':', 'unread outcome ' + field);
+}
+source = replaceExactly(source, 'if(pending!==void 0)return subagents===void 0?[pending]:[pending,subagents];',
+  'const unread=node.completed&&!node.archived?[node.failed?{state:`error`,label:t(`status.failed`)}:{state:`done`,label:t(`status.completed`)}]:[];' +
+  'if(pending!==void 0)return subagents===void 0?[pending,...unread]:[pending,subagents,...unread];', 'pending unread status');
+source = replaceExactly(source, 'return subagents===void 0?[primary]:[primary,subagents]', 'return subagents===void 0?[primary,...unread]:[primary,subagents,...unread]', 'running unread status');
+source = replaceExactly(source, 'if(subagents!==void 0)return[subagents];if(node.completed)return[{state:`done`,label:t(`status.completed`)}];',
+  'if(subagents!==void 0)return[subagents,...unread];if(unread.length)return unread;', 'settled unread status');
 // Context menus switched from target identity to per-row opener identity.
 // A pinned/recent row and its workspace copy must not both light up.
 for (const kind of ['workspace', 'session']) {

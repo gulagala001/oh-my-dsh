@@ -44,7 +44,7 @@ import overviewPanelCss from './session-overview-panel.css';
 import motionCss from './motion.css';
 import { applyProjectlessWorkspaces } from './projectless-workspaces.jsx';
 import { apply as applyDeepSeekWorkbench } from '../../plugins/deepseek-workbench/src/client/index.jsx';
-import { apply as applyExtensions, inject as extensionsInject } from '../../plugins/dsh-extensions/src/client/index.jsx';
+import { embeddedExtensions } from './native-connectors.jsx';
 import { apply as applyBtw, inject as btwInject } from '../../vendor/btw/src/client/index.jsx';
 import { mountOptionalClient } from './optional-client.mjs';
 import { applyStartupNotice } from './startup.jsx';
@@ -131,7 +131,7 @@ async function applyEnhancements(ctx, { projectlessDrafts, report, computer }) {
   applyPluginPreflight(ctx);
   const persona = await acquirePersonaClient(ctx, { embedded: true });
   applySessionTimeZone(ctx);
-  applyFeatureClients(ctx, { 'dsh-deepseek-workbench': applyDeepSeekWorkbench, 'dsh-extensions': { apply: applyExtensions, inject: extensionsInject } });
+  applyFeatureClients(ctx, { 'dsh-deepseek-workbench': applyDeepSeekWorkbench, 'dsh-extensions': embeddedExtensions });
   ctx.inject(['commandUi', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'slots'], installTemporaryChat);
   applyHistorySize(ctx);
   installDesktopLifecycle(ctx);

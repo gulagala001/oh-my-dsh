@@ -81,3 +81,9 @@ html[data-omd-reduce-effects] .omd-overview-resize::after { transition: none !im
 .omd-overview-content button[data-row-part="body"]:hover { background: color-mix(in srgb, currentColor 7%, transparent); cursor: pointer; }
 .omd-summary-rows [data-row-part="content"] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .omd-summary-rows [data-row-part="meta"] { font-size: 12px; color: var(--dsw-alias-label-secondary, GrayText); }
+.omd-agent-details { padding: 12px; height: 100%; box-sizing: border-box; overflow: auto; }
+.omd-agent-details > * + * { margin-block-start: 8px; }
+.omd-workflow-details, .omd-workflow-details section { display: grid; gap: 4px; min-width: 0; }
+.omd-workflow-details section button { justify-content: space-between; min-width: 0; }
+.omd-workflow-details button span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.omd-workflow-details small { flex: none; color: var(--dsw-alias-label-secondary, GrayText); }

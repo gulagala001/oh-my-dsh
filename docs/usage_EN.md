@@ -156,7 +156,7 @@ Enable DSH **Computer Use** under **Plugins → More**, then turn on the browser
 Turn DeepSeek Workbench, interactive answers and agent presets on or off in the Features group. Community plugins are on the **Third-party** subpage: switching one on installs and enables it, switching it off only disables it and keeps its settings and data. Version, source, updates and removal are under **Details** in each row. Automatic updates are off by default.
 
 - **DeepSeek Workbench** (on by default): use DeepSeek web chat and the open platform inside DSH, and import web history as DSH sessions. See [DeepSeek Workbench](deepseek-workbench.md).
-- **Extensions** (on by default): adds Skills, MCP, Instructions, Commands and Hooks tabs to the **Plugins** page so you do not edit config files by hand. See [extension management](extensions.md).
+- **Extensions** (on by default): manage Skills, Instructions, Commands and Hooks in Plugins. Use Connectors → mcp.json or the fallback MCP tab. See [extension management](extensions.md).
 - **Separate plugins**: IUI, OMAA, Subscription Login and others are separate projects; install them by their own instructions. Notes on running them alongside OMD are in [plugin compatibility](plugin-compatibility_EN.md).
 
 **Plugin install pre-check** (on by default, under About): installs, updates and enabling through the DSH plugin page, tools or desktop dsh-market first load the plugin in a temporary DSH. Passing continues automatically; on failure, cancel, copy repair details for the AI or install anyway. No sessions or accounts are copied, and the temporary folder is deleted afterwards. Command-line and folder installs skip this check.
@@ -166,7 +166,7 @@ Turn DeepSeek Workbench, interactive answers and agent presets on or off in the 
 ## Side questions and rewind
 
 - **`/btw question`**: opens a side chat above the input box that answers with the main session's context and model while the main task keeps running. Closing it does not stop the answer. Side chats live only in the current window, clear on reload and never enter the main conversation or Dream.
-- **`/侧栏`** or **Sidebar chat**: opens a separate native chat with the current model, attachments, tools and stop controls. Closing clears it. `/侧栏（网页版）` opens and deletes a temporary DeepSeek web chat.
+- **`/侧栏`**: a temporary chat without parent context, cleared on close. Native `/side` (if enabled) forks and keeps a chat. `/侧栏（网页版）` opens and deletes a temporary DeepSeek web chat.
 - **Rewind**: every message you sent has a rewind button. Confirm it and the conversation, plus the files the AI changed afterwards, go back to that point, and your text, images and files return to the input box. If you went too far, use undo rewind. When the session is idle, press Esc twice or type `/rewind` for the rewind list; `/undo` undoes the last rewind. Old messages without a backup only rewind the conversation, and the interface says so. Do not enable other plugins that rewrite conversation history at the same time.
 
 ## Data and backups

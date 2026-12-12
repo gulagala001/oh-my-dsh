@@ -88,7 +88,7 @@ export function foldOverview(state, event) {
     // Background runs belong to Jobs, not to their initiating turn. Only the
     // run's own settlement can change its outcome or its members' outcomes.
   }
-  if (event.type === 'tool-workflow/run-start') return { ...state, workflows: [...state.workflows, { id: data.runId, anchorSeq: event.seq, turn: state.turn, data: { name: data.name, status: 'running', phases: [] } }] };
+  if (event.type === 'tool-workflow/run-start') return { ...state, workflows: [...state.workflows, { id: data.runId, anchorSeq: event.seq, turn: state.turn, data: { name: data.name, status: 'running', phases: [], updatedAt: event.time } }] };
   if (event.type.startsWith('tool-workflow/')) {
     const index = state.workflows.findIndex(run => run.id === data.runId);
     if (index < 0) return state;
@@ -111,6 +111,7 @@ export function foldOverview(state, event) {
         return { ...phase, members };
       });
     } else if (event.type === 'tool-workflow/run-end') {
+      value.updatedAt = event.time;
       value.status = data.stopReason === 'error' || data.failures?.length ? 'failed' : data.stopReason;
       if (data.failures?.length) value.failures = data.failures;
     } else return state;

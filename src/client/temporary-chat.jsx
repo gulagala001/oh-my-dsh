@@ -64,7 +64,7 @@ export function installTemporaryChat(ctx) {
       entry.error = '';
       void close(entry).then(() => tab.actions.close()).catch(error => { entry.error = error.message; refresh(entry); });
     };
-    return <section className="omd-temporary-chat" aria-label="侧栏聊天" data-sidebar-chat="">
+    return <section className="omd-temporary-chat" aria-label="临时侧聊" data-sidebar-chat="">
       {entry?.error && <div role="alert">{entry.error}<Button size="sm" disabled={!!entry.closing} onClick={end}>{entry.closing ? '正在关闭…' : '关闭'}</Button></div>}
       <div className="omd-temporary-conversation">
         {entry?.reference ? <SessionProvider session={entry.reference}>{renderSlot(SLOT, {})}</SessionProvider>
@@ -72,8 +72,8 @@ export function installTemporaryChat(ctx) {
       </div>
     </section>;
   }
-  ctx.effect(() => ctx.sidebarRightTabs.register({ id: ID, kind: KIND, title: () => '侧栏聊天', keepMounted: true, multiple: false,
-    guide: [{ id: 'sidebar-chat', order: 32, title: () => '侧栏聊天', description: () => '打开独立会话，关闭后清空' }] }));
+  ctx.effect(() => ctx.sidebarRightTabs.register({ id: ID, kind: KIND, title: () => '临时侧聊', keepMounted: true, multiple: false,
+    guide: [{ id: 'sidebar-chat', order: 32, title: () => '临时侧聊', description: () => '不带入主对话，关闭后清空' }] }));
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({ name: 'sidebar.right.pane.tab', key: ID,
     children: { [SLOT]: { kind: 'single', scope: 'session' } },
   }, Panel));
@@ -84,7 +84,7 @@ export function installTemporaryChat(ctx) {
     void close(entry).then(() => ctx.sidebarRight.closeIn(parentId, tab.id)).catch(error => { entry.error = error.message; refresh(entry); });
     throw Error('正在清理侧栏聊天；清理成功后自动关闭。');
   }));
-  ctx.effect(() => ctx.commandUi.register({ name: '侧栏', available: () => true, label: () => '侧栏', description: () => '打开独立侧栏会话，关闭后清空',
+  ctx.effect(() => ctx.commandUi.register({ name: '侧栏', available: () => true, label: () => '临时侧聊', description: () => '不带入主对话，关闭后清空',
     ui: { kind: 'action', run: ({ sessionId }) => ctx.sidebarRight.openTabIn(sessionId, KIND, { revealIfOpened: true }) },
   }));
   window.dispatchEvent(new Event('dsh:temporary-native-command-registered'));

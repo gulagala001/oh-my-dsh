@@ -79,3 +79,27 @@ export function collectAgents(rootId, state, statuses) {
   return { rows, parents, teams, projectionIssues, workflows: [...discoveredWorkflows.values()],
     active, completed };
 }
+
+// A run belongs to its owning session, not just its run id. The native panel
+// owns sorting, status glyphs, folding, and the running count in the header.
+export function workflowActivity(read, subscribe) {
+  const status = { running: 'running', completed: 'done', cancelled: 'canceled', failed: 'failed', error: 'failed' };
+  return {
+    id: 'omd-workflows', order: 500, title: () => '工作流',
+    observe(sessionId) {
+      let previous, snapshot = [];
+      return { subscribe, getSnapshot() {
+        const workflows = read(sessionId)?.workflows;
+        if (previous !== workflows) {
+          previous = workflows;
+          snapshot = (workflows ?? []).toReversed().map(({ groupId, id, data }) => ({
+            id: groupId, text: data.name || id, status: status[data.status] ?? 'inactive',
+            time: data.updatedAt ?? null,
+            action: { kind: 'expand' },
+          }));
+        }
+        return snapshot;
+      } };
+    },
+  };
+}

@@ -1,3 +1,31 @@
+# Oh My DSH 1.10.2 · DSH 0.3.0-rc.1
+
+[中文](#zh-1102) · [English](#en-1102)
+
+<a id="zh-1102"></a>
+
+## 中文
+
+- 工作流接入原生会话面板，显示运行数量、状态和时间。展开查看成员，或进入对应工作流详情。
+- 原生连接器支持自定义服务器时，在同页打开 mcp.json。没有该能力时保留 MCP 标签，不迁移已有配置。
+- 侧栏区分失败和正常未读状态。独立的临时侧聊保留原命令，关闭后清空，与原生派生对话区分。
+
+<a id="en-1102"></a>
+
+## English
+
+- View workflow counts, status, timing and members in the native session panel, and open the selected run.
+- Manage mcp.json from Connectors when custom servers are available. Otherwise the MCP tab remains available. No configuration is migrated.
+- Distinguish unread failures from successful completions. Temporary sidebar chats keep their command and clear on close, unlike native conversation forks.
+
+## 安装 / Installation
+
+DSH **0.3.0-rc.1** · Node.js **^24.22.3 || >=26.13.1**
+
+[固定安装包 / Install package](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.2/oh-my-dsh-0.3.0-rc.1.omd.1.10.2.tgz) · [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.2/SHA256SUMS)
+
+---
+
 # Oh My DSH 1.10.1 · DSH 0.3.0-rc.1
 
 [中文](#zh-1101) · [English](#en-1101)

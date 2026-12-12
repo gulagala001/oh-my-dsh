@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectAgents, childAddress, whaleColor, projection } from '../src/client/session-overview.mjs';
+import { workflowActivity, collectAgents, childAddress, whaleColor, projection } from '../src/client/session-overview.mjs';
 import { foldOverview } from '../src/session-overview-projection.mjs';
 import { useMainConversation } from '../src/client/main-conversation.mjs';
 
@@ -122,4 +122,24 @@ test('projection replay moves a re-presented output or attachment to its latest 
   }
   assert.deepEqual(state.outputs.map(row => [row.label, row.observedAt]), [['second', 102], ['first', 104]]);
   assert.deepEqual(state.sources.map(row => [row.label, row.observedAt]), [['second', 103], ['first', 105]]);
+});
+
+test('workflow activity keeps identity by owner and uses actual event time, not the time of reopening', () => {
+  const state = new Map(), listeners = new Set();
+  const activity = workflowActivity(id => state.get(id), fn => { listeners.add(fn); return () => listeners.delete(fn); });
+  const live = activity.observe('one'), other = activity.observe('two');
+  const off = live.subscribe(() => {});
+  const run = (groupId, status, updatedAt) => ({ id: 'shared', groupId, data: { status, updatedAt, name: '审查' } });
+  assert.deepEqual(live.getSnapshot(), []);
+  state.set('one', { workflows: [run('root', 'completed', 15), run('child', 'running', 21)] });
+  const items = live.getSnapshot();
+  assert.equal(live.getSnapshot(), items);
+  assert.deepEqual(items.map(item => [item.id, item.status, item.time, item.action.kind]), [
+    ['child', 'running', 21, 'expand'], ['root', 'done', 15, 'expand']]);
+  assert.deepEqual(other.getSnapshot(), []);
+  state.set('one', { workflows: [run('root', 'failed'), run('child', 'cancelled', 32)] });
+  assert.deepEqual(live.getSnapshot().map(item => [item.status, item.time]), [['canceled', 32], ['failed', null]]);
+  state.delete('one');
+  assert.deepEqual(live.getSnapshot(), []);
+  off(); assert.equal(listeners.size, 0);
 });

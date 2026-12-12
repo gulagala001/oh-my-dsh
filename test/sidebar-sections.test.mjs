@@ -84,8 +84,8 @@ slots.register({name:'sidebar.workspaces',locale:'workspace',children:{'sidebar.
 module.exports.installSidebarSections({slots,effect,locale:{register:()=>()=>{},bind:()=>key=>key},uiWorkspace:{}});
 let shortcut={searchRequest:0,addRequested:false};const listeners=new Set();const sub=fn=>{listeners.add(fn);return()=>listeners.delete(fn);};
 const view={groupBy:'workspace',orderBy:'updated',archivedFilter:'default',groupExpansion:{},sessionOrderByAccount:{}}; let list={phase:'ready',ids:[],byId:{},projectionsBySession:{}},workspaces={items:[],phase:'ready',state:'ready',archivedSessionIds:[],pinnedSessionIds:[]};
-const openers=[];
-const noop=()=>{};const props={wide:true,t:key=>key,usePanelInfo:s=>s({activePanelId:null}),useSectionScroller:()=>({bindScrollerRef:noop}),useSessions:s=>s(list),useWorkspaces:s=>s(workspaces),useStore:s=>s(view),useSessionStatus:s=>s(new Map()),useSessionAccess:()=>true,useWorkspaceAccess:()=>true,useRemoteAccess:()=>true,useHostInfo:s=>s({home:'/synthetic'}),useShortcuts:s=>s([]),useWorkspaceShortcuts:s=>s(React.useSyncExternalStore(sub,()=>shortcut)),useDirectoryFlow:s=>s(false),useWorkspaceActionRequest:s=>s(null),useContextMenuOpener:s=>s(null),useContextMenu:()=>({getTriggerProps:(_target,_props,opener)=>{openers.push(opener);return {};}}),renderSlot:()=>null,renderFactorySlot:()=>null,actions:new Proxy({}, {get:()=>noop}),requestSearch:()=>{shortcut={...shortcut,searchRequest:shortcut.searchRequest+1};listeners.forEach(fn=>fn());},closeAddWorkspace:noop,requestAddWorkspace:noop,startSession:noop,expandSidebar:noop,searchSessions:async()=>({items:[],hasMore:false})};
+const openers=[];let statuses=new Map();
+const noop=()=>{};const props={wide:true,t:key=>key,usePanelInfo:s=>s({activePanelId:null}),useSectionScroller:()=>({bindScrollerRef:noop}),useSessions:s=>s(list),useWorkspaces:s=>s(workspaces),useStore:s=>s(view),useSessionStatus:s=>s(statuses),useSessionAccess:()=>true,useWorkspaceAccess:()=>true,useRemoteAccess:()=>true,useHostInfo:s=>s({home:'/synthetic'}),useShortcuts:s=>s([]),useWorkspaceShortcuts:s=>s(React.useSyncExternalStore(sub,()=>shortcut)),useDirectoryFlow:s=>s(false),useWorkspaceActionRequest:s=>s(null),useContextMenuOpener:s=>s(null),useContextMenu:()=>({getTriggerProps:(_target,_props,opener)=>{openers.push(opener);return {};}}),renderSlot:()=>null,renderFactorySlot:()=>null,actions:new Proxy({}, {get:()=>noop}),requestSearch:()=>{shortcut={...shortcut,searchRequest:shortcut.searchRequest+1};listeners.forEach(fn=>fn());},closeAddWorkspace:noop,requestAddWorkspace:noop,startSession:noop,expandSidebar:noop,searchSessions:async()=>({items:[],hasMore:false})};
 const {createRoot}=require('react-dom/client'),root=createRoot(document.querySelector('main'));
 const selector=key=>document.querySelector(`[data-omd-sidebar-section="${key}"]`);
 try{
@@ -97,6 +97,13 @@ try{
  await act(()=>root.render(e(slots.entries('sidebar.workspaces')[0].component,{...props})));
  assert.ok(selector('pinned').querySelector('[data-row-key="session:p"]'));
  assert.ok(openers.length && openers.every(id=>typeof id==='string' && id.length>0));
+ for (const [completionFailed, running, label] of [[true,false,'status.failed'],[false,false,'status.unread'],[true,true,'status.failed']]) {
+   statuses=new Map([['p',{completionUnread:true,completionFailed,running}]]);
+   await act(()=>root.render(e(slots.entries('sidebar.workspaces')[0].component,{...props})));
+   const text=selector('pinned').querySelector('[data-row-key="session:p"]').textContent;
+   assert.ok(text.includes(label),text);
+   assert.equal(text.includes('status.running'),running);
+ }
  workspaces={...workspaces,pinnedSessionIds:[]};
  await act(()=>root.render(e(slots.entries('sidebar.workspaces')[0].component,{...props})));
  assert.equal(selector('pinned').querySelector('.omd-motion-collapse').getAttribute('aria-hidden'),'true','last unpin starts the section exit');

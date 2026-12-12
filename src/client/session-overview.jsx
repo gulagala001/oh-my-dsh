@@ -5,7 +5,7 @@ import { decorateSlotComponent } from './slot-decoration.mjs';
 import { nativeOverviewStore } from './overview-preference.mjs';
 import { installOverviewPanel } from './session-overview-panel.jsx';
 import { whalePath } from './brand.mjs';
-import { collectAgents, childAddress, whaleColor, projection, AGENTS_KIND, JOBS_KIND, SOURCES_KIND, OUTPUTS_KIND } from './session-overview.mjs';
+import { workflowActivity, collectAgents, childAddress, whaleColor, projection, AGENTS_KIND, JOBS_KIND, SOURCES_KIND, OUTPUTS_KIND } from './session-overview.mjs';
 import { createTeamOverview, createJobsOverview, createWorkflowOverview } from '../../lib/host/overview-native.factory.mjs';
 const useStore = store => useSyncExternalStore(useCallback(fn => store.subscribe(fn), [store]), useCallback(() => store.getSnapshot(), [store]));
 const teamNative = createTeamOverview(require), jobsNative = createJobsOverview(require), workflowNative = createWorkflowOverview(require);
@@ -57,9 +57,9 @@ function ResourceOverview({ variant = 'summary', overview, panels = [] }) {
       <SummaryRows overview={overview} section={section} standalone/>
     </section>)}</nav>;
   if (variant === 'detail') return <div><Button size="sm" onClick={() => overview.openPage('agents')}>返回子智能体</Button> {overview.detail.label}</div>;
-  if (variant === 'agents') return <>{panels.map(panel => <section key={panel.id}><h3>{panel.title}</h3>{panel.content}</section>)}
+  if (variant === 'agents') return <div className="omd-agent-details">{panels.map(panel => <section key={panel.id}>{panel.content}</section>)}
     {overview.rows.map(row => <Button key={row.id} size="sm" variant="ghost" disabled={!row.available || !childAddress(row)} onClick={() => overview.openAgent(row)}>{row.label} · {row.status}</Button>)}
-    {!panels.length && !overview.rows.length && <p>暂无子智能体或任务</p>}</>;
+    {!panels.length && !overview.rows.length && <p>暂无子智能体或任务</p>}</div>;
   const rows = overview[variant] ?? [];
   return <>{variant === 'sources' && <Button size="sm" onClick={overview.addSources}>添加来源</Button>}
     <ul>{rows.map(row => <li key={row.id}>{row.path || row.url
@@ -101,18 +101,66 @@ export function applySessionOverview(ctx) {
   const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
   const useOverview = sessionId => useSyncExternalStore(subscribe, () => states.get(sessionId));
   const usePanel = installOverviewPanel(ctx, useNativePanel);
-  ctx.slots.inject(sectionSlot, () => {
-    const dispose = ['workflows', 'sources', 'outputs'].map((section, index) =>
-      ctx.slots.register({ name: sectionSlot, id: 'omd-' + section, order: 500 + index,
-        label: sections[section] ?? '工作流' }, function NativeSection({ sessionId, dismissOverlay }) {
-        const overview = useOverview(sessionId);
-        return overview ? <SummaryRows key={sessionId} overview={overview} section={section} dismissOverlay={dismissOverlay}/> : null;
-      }));
-    return () => dispose.reverse().forEach(off => off());
-  });
   const pageKinds = { agents: AGENTS_KIND, jobs: JOBS_KIND, sources: SOURCES_KIND, outputs: OUTPUTS_KIND };
   const pageKind = section => section === 'sources' && presenter !== ResourceOverview && ctx.sidebarRightTabs.get('opencu-sources') ? 'opencu-sources' : pageKinds[section];
   const openPage = (sessionId, section, params = {}) => ctx.sidebarRight.openTabIn(sessionId, pageKind(section), { revealIfOpened: true, params: { ...params, nonce: Date.now() } });
+  // Activate the static workflow section only on hosts without the activity
+  // service. Do not let a static entry hide the same id in DSH's activity hub.
+  let activityOwner, refreshSections;
+  ctx.inject(['sessionPanelActivities'], scope => {
+    if (typeof scope.sessionPanelActivities?.register !== 'function') return;
+    const activity = workflowActivity(id => states.get(id), subscribe);
+    const contentSlot = 'conversation.session.panel.activity.item.content';
+    scope.slots.inject(contentSlot, function* () {
+      yield scope.slots.register({ name: contentSlot, key: activity.id }, function WorkflowDetails({ sessionId, itemId }) {
+        const overview = useOverview(sessionId);
+        const run = overview?.workflows.find(row => row.groupId === itemId);
+        if (!run) return null;
+        return <div className="omd-workflow-details">
+          {!run.data.phases.length && <span>暂无成员</span>}
+          {run.data.phases.map(phase => <section key={phase.key}>
+            {phase.phase && <strong>{phase.phase}</strong>}
+            {phase.members.map(member => {
+              const row = overview.byId.get(member.childId);
+              return <Button key={member.seq} size="sm" variant="ghost" disabled={!row?.available || !childAddress(row)}
+                onClick={() => overview.openAgent(row)}>
+                <span>{member.label || row?.label || member.childId}</span>
+                <small>{statusLabels[member.status] ?? member.status}</small>
+              </Button>;
+            })}
+          </section>)}
+          <Button size="sm" variant="ghost" onClick={() => openPage(sessionId, 'agents', { workflowId: itemId })}>查看完整工作流</Button>
+        </div>;
+      });
+      const off = scope.sessionPanelActivities.register(activity);
+      activityOwner = activity;
+      refreshSections?.();
+      yield () => {
+        off();
+        if (activityOwner === activity) { activityOwner = undefined; refreshSections?.(); }
+      };
+    });
+    scope.slots.inject('conversation.session.panel.activity.icon', () => scope.slots.register({
+      name: 'conversation.session.panel.activity.icon', key: activity.id,
+    }, () => <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4">
+      <rect x="1" y="1" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><path d="M3.5 6v4a2.5 2.5 0 0 0 2.5 2.5h4"/>
+    </svg>));
+  });
+  ctx.slots.inject(sectionSlot, () => {
+    const add = (section, order) => ctx.slots.register({ name: sectionSlot, id: 'omd-' + section,
+      label: sections[section] ?? '工作流', order }, function NativeSection({ sessionId, dismissOverlay }) {
+      const overview = useOverview(sessionId);
+      return overview ? <SummaryRows key={sessionId} overview={overview} section={section} dismissOverlay={dismissOverlay}/> : null;
+    });
+    let fallback;
+    const sync = () => {
+      if (activityOwner) { fallback?.(); fallback = undefined; }
+      else if (!fallback) fallback = add('workflows', 500);
+    };
+    refreshSections = sync; sync();
+    const sources = add('sources', 501), outputs = add('outputs', 502);
+    return () => { if (refreshSections === sync) refreshSections = undefined; fallback?.(); sources(); outputs(); };
+  });
   function openAgent(row) {
     const address = childAddress(row);
     if (!address || !row.available) return;
@@ -325,6 +373,7 @@ export function applySessionOverview(ctx) {
       </div>;
     }
     function OverviewPage(props) {
+      const workflowId = props.useTabInfo?.().tab.navigation?.params?.workflowId;
       const data = useOverview(props.sessionId);
       if (!data) return <div role="status" style={{ padding: 20 }}>正在加载会话总览…</div>;
       const panels = [];
@@ -338,6 +387,11 @@ export function applySessionOverview(ctx) {
           },
         }) });
       }
+      const selected = workflowId && panels.find(panel => panel.groupId === workflowId);
+      if (selected) return <div className="omd-agent-details">
+        <Button size="sm" variant="ghost" onClick={() => data.openPage('agents')}>返回全部任务</Button>
+        {selected.content}
+      </div>;
       const issues = data.projectionIssues.filter(issue => props.variant === 'agents' || issue.id === props.sessionId);
       return <div style={{ height: '100%', overflow: 'auto', paddingBlock: 12 }}>
         {issues.map(issue => <div key={issue.id} className={jobsNative.styles.notice} role={issue.state === 'error' ? 'alert' : 'status'}>
