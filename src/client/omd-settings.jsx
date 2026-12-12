@@ -5,7 +5,9 @@ import { Collapse, MotionPresence } from './motion.mjs';
 import { PROMPT_STYLES } from '../prompt-styles/options.mjs';
 import { TASK_VERIFICATION_OPTIONS, TASK_VERIFICATION_HINTS } from '../task-verification.mjs';
 import { Icon } from './native-icons.jsx';
-import { contextFrequencyOf, contextFrequencyPatch, contextRouteMode } from './context-client.mjs';
+import { compactThresholdK, frequencyBand } from '../frequency.mjs';
+import { FrequencySlider } from './frequency-slider.jsx';
+import { contextRouteMode } from './context-client.mjs';
 import { PersonaSettings } from '../../plugins/persona/src/client/settings.jsx';
 import { pluginApi, recommendedPlugins } from './recommended-plugins.mjs';
 import projectCredits from '../project-credits.json';
@@ -168,22 +170,12 @@ function CodeGraphRow({ components }) {
   </Row>;
 }
 
-const frequencyNames = [['always', '频繁'], ['medium', '适中'], ['slow', '较少'], ['custom', '自定义']];
-const frequencyHints = { always: '更及时地整理，后台调用相对更多。', medium: '默认档位，积累一段工作后再整理。', slow: '合并更多事件再处理，更新也会更晚。', custom: '保留你的参数，按实际工作节奏调整。' };
 const scopes = [['session', '会话隔离', '不自动读取共享记忆；会话 Dream 仅在本会话保存。'], ['project', '项目共享', '自动读取本项目短记忆，需要细节时向下回查。'], ['global', '全局记忆', '自动读取精简全局记忆和分页项目目录。']];
 
 function Frequency({ config: c, commit }) {
-  const [custom, setCustom] = useState(false);
-  const value = custom ? 'custom' : contextFrequencyOf(c);
-  const number = (key, label, min = 1, scale = 1) => <NumberField label={label} value={c[key]} min={min} scale={scale} onCommit={v => commit({ [key]: v })}/>;
-  return <Row title="处理频率" hint={`${frequencyHints[value]} 当前：首批至少 ${c.digestWindow} 条可摘要的有效事件，后续每 ${c.digestEvery} 条新事件触发；中枢每 ${c.coordinatorEvery} 段新摘要，替换间隔 ${c.surgeryCooldownSteps} 步以上。`}
-    extra={value === 'custom' && <Fields>
-      {number('digestEvery', '预处理频率 · 新事件数')}{number('digestWindow', '目标分段窗口 · 事件数')}
-      {number('coordinatorEvery', '中枢频率 · 新摘要数')}{number('coordinatorMinGapMs', '中枢最短间隔 · 秒', 0, 1000)}
-      {number('surgeryCooldownSteps', '自动替换最短步数', 0)}
-    </Fields>}>
-    <SegmentedControl label="处理频率" value={value} options={frequencyNames.map(([id, label]) => ({ value: id, label }))}
-      onChange={next => { if (next === 'custom') setCustom(true); else { setCustom(false); void commit(contextFrequencyPatch(next)); } }}/>
+  return <Row title="压缩检查频率" hint="增长快时提前检查，缓存复用高且新增少时放慢。目标区间不强制压缩。"
+    extra={<FrequencySlider value={c.frequencyTargetK} onCommit={frequencyTargetK => commit({ frequencyTargetK })}/>}>
+    <Button type="button" size="sm" variant="ghost" onClick={() => commit({ frequencyTargetK: frequencyBand.defaultK })}>恢复默认</Button>
   </Row>;
 }
 
@@ -448,9 +440,8 @@ export function applyOmdSettings(ctx, { optimizer, persona, computer }) {
         <Frequency config={c} commit={commit}/>
         <Toggle title="按消息边界分段" hint="默认整窗处理；开启恢复兼容分段。系统提示词、前置 CoT、近期保留区和完整工具往返始终受保护。" checked={c.preprocessBoundaries} onChange={v => commit({ preprocessBoundaries: v })}/>
         <Toggle title="记忆缓存模式" hint="预处理与 Auto Compact 的预处理跟随最近成功的主执行请求，尽量复用相同前缀；缓存命中和费用取决于提供方。" checked={c.memoryCacheEnabled} onChange={v => commit({ memoryCacheEnabled: v })}/>
-        <Toggle title="Auto Compact" hint="独立于宿主自动压缩，按当前上下文总 token 数触发；工具往返与受保护提示词保持完整。" checked={c.autoCompactEnabled} onChange={v => commit({ autoCompactEnabled: v })}
+        <Toggle title="Auto Compact" hint={`跟随会话目标上沿再加 ${frequencyBand.reserve}K（全局 ${compactThresholdK(c.frequencyTargetK)}K），不超过模型安全上限。工具往返与受保护提示词保持完整。`} checked={c.autoCompactEnabled} onChange={v => commit({ autoCompactEnabled: v })}
           extra={c.autoCompactEnabled && <Fields>
-            <NumberField label="触发阈值 · tokens" value={c.autoCompactThreshold} min={1} onCommit={v => commit({ autoCompactThreshold: v })}/>
             <label className="omd-set-field"><span>压缩内容</span><Choice aria-label="压缩内容" value={c.autoCompactMode || 'detail'} options={[{ value: 'detail', label: '摘要＋资料' }, { value: 'brief', label: '仅摘要' }]} onChange={v => commit({ autoCompactMode: v })}/>
               <small>仅摘要让资料退出当前上下文，但保留存档。</small></label>
           </Fields>}/>

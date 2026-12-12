@@ -77,11 +77,16 @@ export function verifyDeliveryArchive(archive, baseline) {
   assert(files.get('package/lib/client.js')?.bytes.equals(baseline.client), 'Packed lib/client.js differs from the rebuilt HEAD runtime');
   assert(files.get('package/vendor/opencu.json')?.bytes.equals(baseline.manifest), 'Packed vendor/opencu.json differs from HEAD');
   const manifest = JSON.parse(baseline.manifest), expected = new Map(Object.entries(manifest.files));
-  assert(expected.has('lib/client.js'), 'OpenCU manifest must include the classic client');
+  const native = manifest.policy === 'dsh-browser-enhancement';
+  if (native) {
+    assert(pkg.version.startsWith('0.3.0-') && pkg.peerDependencies?.['@deepseek-ai/cordis']?.startsWith('4.2.'), 'Native delivery requires the 0.3 host');
+    assert(!expected.has('lib/client.js') && ![...expected.keys()].some(name => name.startsWith('native/')), 'Native hosts own desktop helpers');
+    assert(expected.has('lib/rea-assets/manifest.json'), 'Browser asset inventory missing');
+  } else assert(expected.has('lib/client.js'), 'OpenCU manifest must include the classic client');
   // OMD bundles OpenCU's client into its own; package.json excludes the classic client.
   // The factory derived during sync is never in the OpenCU manifest.
   expected.delete('lib/client.js');
-  assert([...expected.keys()].some(name => nativeHelper.test(name)), 'OpenCU manifest must include a macOS helper');
+  if (!native) assert([...expected.keys()].some(name => nativeHelper.test(name)), 'OpenCU manifest must include a macOS helper');
   const prefix = 'package/vendor/opencu/', found = new Set(), helpers = [];
   assert(!files.has('package/vendor/opencu'), 'Expected a vendor/opencu directory, not a packed file');
   for (const [member, { bytes, mode }] of files) {

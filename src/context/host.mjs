@@ -11,14 +11,19 @@ export function createHostAdapter(hub) {
     const route=routes.get(session)?.route,header=session.requestHeader?.();
     return hub.ctx.tokenMeter.measure(session,route?{...header,config:route}:undefined);
   };
-  const requestBudget = session => {
+  const requestLimits = session => {
     const prepared = routes.get(session), { route, info } = prepared ?? { route: session.requestHeader?.()?.config };
     const capacity = prepared ? info?.context?.contextWindow : session.requestContext?.()?.contextWindow;
     if (!capacity) return null;
     const available = capacity - (route?.maxTokens ?? info?.defaultMaxTokens ?? 0);
     const headroom = Math.min(65536, Math.floor(Math.max(0, available) * 0.1));
-    const hostTokens = measureContext(session).totalTokens;
-    return { available, usable: available - headroom, used: hub.bc?.effectiveTokens(session, hostTokens) ?? hostTokens };
+    return { available, usable: available - headroom };
+  };
+  const requestBudget = (session, reading) => {
+    const limits = requestLimits(session);
+    if (!limits) return null;
+    const hostTokens = reading ?? measureContext(session).totalTokens;
+    return { ...limits, used: hub.bc?.effectiveTokens(session, hostTokens) ?? hostTokens };
   };
   return {
     measureContext, monotoneTextBudget: true,
@@ -28,7 +33,7 @@ export function createHostAdapter(hub) {
       const prepared = routes.get(session), info = prepared && prepared.route?.provider === request.provider && prepared?.route?.model === request.model ? prepared.info : null;
       return inputBudget({ inputLimit: limit, contextWindow: info?.context?.contextWindow, maxTokens: request.maxTokens ?? info?.defaultMaxTokens ?? 0 });
     },
-    safetyThreshold(session) { return requestBudget(session)?.usable ?? Infinity; },
+    safetyThreshold(session) { return requestLimits(session)?.usable ?? Infinity; },
     contextCapacity(session) {
       const prepared = routes.get(session);
       return (prepared ? prepared.info?.context?.contextWindow : session.requestContext?.()?.contextWindow) ?? null;
@@ -46,8 +51,9 @@ export function createHostAdapter(hub) {
       const info = await hub.ctx.llm?.resolveModelInfo?.(route.provider, route.model, signal);
       routes.set(session, { route, info });
     },
-    pressure(session) {
-      const budget = requestBudget(session);
+    pressure(session, reading) {
+      if (reading === null) return null;
+      const budget = requestBudget(session, reading);
       return budget ? budget.used / Math.max(1, budget.usable) : null;
     },
     catalogBudget(session) {

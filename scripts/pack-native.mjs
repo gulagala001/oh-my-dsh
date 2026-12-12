@@ -16,7 +16,9 @@ import { checkClientGraph } from './check-opencu-client-graph.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const workspace = resolve(root, '..');
-const host = '0.3.0-alpha.1', pin = hostTarget(host);
+const host = process.env.OMD_NATIVE_HOST ?? '0.3.0-rc.1';
+if (!['0.3.0-alpha.1', '0.3.0-rc.1'].includes(host)) throw Error('Unsupported native package target: ' + host);
+const pin = hostTarget(host);
 const [destination, ...selection] = process.argv.slice(2);
 if (!destination) throw Error('Usage: node scripts/pack-native.mjs <directory> [repository ...]');
 const output = resolve(destination);

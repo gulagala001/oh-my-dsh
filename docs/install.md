@@ -2,7 +2,7 @@
 
 [English](install_EN.md) · [首页](../README.md) · [升级](upgrade.md) · [首次使用](getting-started.md)
 
-> **本地开发版** 使用 DSH 0.3.0 Alpha 1 和配套 Node.js。选择本地 `oh-my-dsh-*.omd.*.tgz`，其余独立包按需安装。下方下载地址对应此前的公开版本。
+> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · 请下载 RC1 的 .tgz 包。下方旧版安装链接供 DSH 0.2.2 使用。
 
 **需要：** DSH 和 Node.js **24.9.0+**。DSH 0.2.2 系列的 rc.3、rc.4、rc.5 都可以使用同一个包，其他版本也可以直接尝试。OMD 已经内置 OpenCU，不用再单独装。还没有 DSH 的话，先装 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
 

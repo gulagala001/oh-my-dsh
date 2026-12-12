@@ -168,7 +168,18 @@ export function versionStatus(currentVersion, manifest, { hostVersion, includeUn
     ...(hostVersion ? { hostVersion } : {}) };
 }
 
-async function readManifest(response) {
+// Older 0.2 clients compare feature versions across hosts. Keep native-only
+// archives out of their releases array: the legacy host factories are absent.
+export function nativeRelease(version) {
+  const host = releaseHostVersion(version);
+  return Boolean(host && compareVersions(host, '0.3.0-0') >= 0);
+}
+export function channelManifest(value, currentVersion) {
+  if (!nativeRelease(currentVersion) || !value?.nativeReleases?.length) return validateManifest(value);
+  return validateManifest({ ...value, releases: value.nativeReleases });
+}
+
+async function readManifest(response, currentVersion) {
   if (!response.ok) { await response.body?.cancel(); throw Error('Release check failed'); }
   if (Number(response.headers.get('content-length')) > MAX_BYTES) { await response.body?.cancel(); throw Error('Manifest too large'); }
   const chunks = []; let bytes = 0;
@@ -177,11 +188,11 @@ async function readManifest(response) {
     if (bytes > MAX_BYTES) throw Error('Manifest too large');
     chunks.push(chunk);
   }
-  return validateManifest(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  return channelManifest(JSON.parse(Buffer.concat(chunks).toString('utf8')), currentVersion);
 }
 // Capture the running package, not a file that git pull might change before restart.
 export const INSTALLED_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const BUNDLED_MANIFEST = validateManifest(JSON.parse(readFileSync(new URL('../release-manifest.json', import.meta.url), 'utf8')));
+const BUNDLED_MANIFEST = channelManifest(JSON.parse(readFileSync(new URL('../release-manifest.json', import.meta.url), 'utf8')), INSTALLED_VERSION);
 
 export function createVersionService({ currentVersion = INSTALLED_VERSION, bundledManifest = BUNDLED_MANIFEST,
   hostVersion = releaseHostVersion(currentVersion), includeUnpublished = false,
@@ -210,7 +221,7 @@ export function createVersionService({ currentVersion = INSTALLED_VERSION, bundl
         try {
           const response = await fetchImpl(url, { headers: { Accept: 'application/vnd.github.raw+json', 'User-Agent': 'OhMyDSH-UpdateCheck' },
             redirect: 'error', signal: AbortSignal.any([shutdown.signal, AbortSignal.timeout(timeoutMs)]) });
-          const manifest = await readManifest(response);
+          const manifest = await readManifest(response, currentVersion);
           // Older public feeds predate publication markers. Missing metadata
           // cannot turn an archived local candidate into a downloadable tag;
           // an explicit false marker may record its later public release.

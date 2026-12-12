@@ -2,7 +2,7 @@
 
 <h1 align="center">Oh My DSH</h1>
 
-> **本地开发版支持 DSH 0.3.0 Alpha 1。** 安装后保留原有默认预设。需要专属功能时新建会话选择 **Oh My DSH** 或 **OMD PTC**。电脑操作请先在 **插件 → 更多** 开启 **自动电脑操作**，再到 **设置 → Oh My DSH → 功能** 开启 **OMD 电脑操作增强**。下方发布链接和版本要求对应此前的公开版本。
+> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · 请下载 RC1 的 .tgz 包。下方旧版安装链接供 DSH 0.2.2 使用。 安装后保留原有默认预设。需要专属功能时新建会话选择 **Oh My DSH** 或 **OMD PTC**。电脑操作请先在 **插件 → 更多** 开启 **自动电脑操作**，再到 **设置 → Oh My DSH → 功能** 开启 **OMD 电脑操作增强**。
 
 <p align="center"><strong>更顺手的 DSH 工作台，更连贯的长任务。</strong><br>DeepSeek Harness 插件</p>
 

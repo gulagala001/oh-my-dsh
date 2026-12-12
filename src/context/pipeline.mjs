@@ -1,3 +1,5 @@
+import { ReviewFeedback } from './review-feedback.mjs';
+import { checkCadence, validTarget } from '../frequency.mjs';
 import { reserveMaintenance } from '../host/maintenance.mjs';
 import { forkParentOf } from '../host/session-fork.mjs';
 import { replacementEstimate } from '../metering/estimate.mjs';
@@ -40,11 +42,26 @@ export class ContextPipeline {
   constructor(hub, adapter) {
     this.hub = hub; this.adapter = adapter; this.activeCalls = 0; this.callWaiters = []; this.manualSessions = new Map(); this.store = new ContextStore(hub.store.dir);
     this.agents = new Map(); this.releasing = new Set(); this.jobs = new Map(); this.timers = new Map(); this.reviewTimers = new Map(); this.idleSince = new Map(); this.controllers = new Map(); this.closed = false;
+    this.feedback = new ReviewFeedback();
     this.adaptive = new AdaptiveCompaction(this);
     this.autoCompact = new AutoCompaction(this);
     this.cachedPreparation = new CachedPreparation(this);
   }
   config() { return pipelineConfig(this.hub.config()); }
+  contextTokens(session) {
+    try { return this.adapter.measureContext?.(session)?.totalTokens ?? null; }
+    catch { return null; } // A cold meter must not block ordinary scheduling.
+  }
+  cadence(session, state, cfg = this.config(), tokens) {
+    if (this.hub.bc?.active(session) || delegated(session)) return cfg;
+    return checkCadence(cfg, state, tokens === undefined ? this.contextTokens(session) : tokens, this.feedback.read(session, state));
+  }
+  setFrequency(session, targetK) {
+    if (delegated(session)) throw Error('请在主会话中调整频率');
+    if (targetK !== null && !validTarget(targetK)) throw Error('无效的上下文目标区间');
+    this.store.update(this.store.state(session.id), { frequencyTargetK: targetK });
+    return { targetK };
+  }
   watchSettings(ctx) {
     let previous = this.config();
     ctx.on('app-boot/config-reload', () => {
@@ -196,6 +213,8 @@ export class ContextPipeline {
     }
     this.store.touch(s); this.arm(agent);
     if (this.mode(session) === 'adaptive') { void this.adaptive.check(agent); return; }
+    // Keep production of fixed-size source windows independent of review
+    // cadence: slowing both would accumulate unprocessed history.
     if (!s.records.length || s.eventsSincePrepare >= this.config().digestEvery) void this.prepare(agent, false);
   }
   arm(agent, delay = this.config().flushIdleMs, kind = 'idle', since = Date.now(), options = {}) {
@@ -247,15 +266,27 @@ export class ContextPipeline {
       && (failure.providerFailure && mainRecoverableProviderFailure(failure)
         || (failure.recoverable ?? transientFailure(failure.message))));
   }
-  mainSucceeded(session, route) {
+  mainSucceeded(session, route, usage) {
     const agent = this.agents.get(session.id);
     if (agent && !this.closed && !delegated(session) && this.cachedPreparation.confirm(session, route)) {
       if (this.config().autoCompactEnabled) this.autoCompact.kick(agent);
     }
     if (!agent || this.closed || delegated(session) || !this.config().contextEnabled) return;
+    const s = this.state(session);
+    const sample = !this.hub.bc?.active(session) && this.feedback.observe(session, s, route, usage, Date.now(),
+      () => this.contextTokens(session));
     if (this.mode(session) === 'adaptive') { this.adaptive.confirm(agent, route); return; }
     if (this.manualSessions.has(session.id)) return;
-    const s = this.state(session);
+    // A burst may make already prepared material worth reviewing before the
+    // next segment. Never queue extra work behind an active job or a decision.
+    if (sample && sample.growth > sample.reviewed && s.review.newRecords > 0 && !s.pending
+        && !s.transaction && !s.manualQueue.length && !s.failures.coordinate
+        && !this.jobs.has(session.id + ':prepare') && !this.jobs.has(session.id + ':coordinate')
+        && !this.reviewTimers.get(session.id + ':coordinate')?.force) {
+      const cfg = this.config();
+      if (s.review.newRecords >= checkCadence(cfg, s, sample.input, this.feedback.read(session, s)).coordinatorEvery)
+        this.arm(agent, 1, 'coordinate', Date.now(), { force: false });
+    }
     for (const kind of ['prepare', 'coordinate']) {
       const key = session.id + ':' + kind;
       if (!this.waitsForMain(s, kind) || this.jobs.has(key)) continue;
@@ -452,7 +483,7 @@ export class ContextPipeline {
       if (this.agents.get(agent.session.id) !== agent) return;
       return this.coordinate(agent, force, { retry, mainSuccess });
     }
-    const session = agent.session, key = session.id + ':coordinate', s = this.state(session), cfg = this.config();
+    const session = agent.session, key = session.id + ':coordinate', s = this.state(session), cfg = force ? this.config() : this.cadence(session, s);
     // Successful preparation can retire the old coordinator failure while its
     // recovery waiter is suspended. Continue only the newly due normal review;
     // an obsolete recovery token must not occupy and cancel that work.
@@ -471,6 +502,7 @@ export class ContextPipeline {
     if (!input.records.length) return;
     const keyHash = hash(input);
     if (keyHash === s.review.lastKey && !s.review.needed) return;
+    const finishReview = this.feedback.begin(session);
     const seenRevision = userRevision(session), seenNewRecords = s.review.newRecords, seenPendingId = s.pending?.id;
     const seenInputIds = new Set(input.records.map(r => r.id));
     const seenIndex = createSurfaceIndex(session);
@@ -498,6 +530,7 @@ export class ContextPipeline {
         return; // Preserve any newer pending plan. Never retry obsolete input.
       }
       const choices = normalizeChoices(decodeResult(result, COORDINATE_TOOL.name), s, session, seenInputIds);
+      finishReview?.(!choices.some(c => c.action !== 'keep'), result.usage);
       const signature = hash(choices.map(({ observed, ...c }) => c));
       if (s.review.rejectedPlans?.includes(signature)) {
         s.review.lastKey = keyHash; s.review.newRecords = Math.max(0, s.review.newRecords - seenNewRecords);
@@ -522,10 +555,11 @@ export class ContextPipeline {
     }).finally(() => {
       this.jobs.delete(key); this.controllers.delete(key);
       if (this.closed || controller.signal.aborted) return;
-      const normalDue = s.review.newRecords >= this.config().coordinatorEvery;
+      const next = this.cadence(session, s);
+      const normalDue = s.review.newRecords >= next.coordinatorEvery;
       // Staleness alone is not a trigger. Check real work at the usual cadence.
       if (retryFailure || (normalDue && (!stale || !s.pending))) {
-        this.arm(agent, Math.max(1000, this.config().coordinatorMinGapMs), 'coordinate', Date.now(),
+        this.arm(agent, Math.max(1000, next.coordinatorMinGapMs), 'coordinate', Date.now(),
           { force: retryFailure });
       }
     });
@@ -575,7 +609,8 @@ export class ContextPipeline {
       if (changedIds.length) {
         s.pending = null; s.review.needed = s.review.newRecords > 0;
         this.discardCoordinator(session, s, 'pending-plan-stale', changedIds);
-        if (s.review.newRecords >= cfg.coordinatorEvery) this.arm(agent, Math.max(1000, cfg.coordinatorMinGapMs), 'coordinate', Date.now(), { force: false });
+        const next = this.cadence(session, s);
+        if (s.review.newRecords >= next.coordinatorEvery) this.arm(agent, Math.max(1000, next.coordinatorMinGapMs), 'coordinate', Date.now(), { force: false });
         return null;
       }
     }
@@ -884,10 +919,12 @@ ${r.summary}`).join('\n\n') || 'No matching saved summaries.';
   }
   view(session, { compact = false } = {}) {
     const s = this.state(session), index = createSurfaceIndex(session), cfg = this.config();
+    const cadence = this.cadence(session, s, cfg);
     this.autoCompact.reconcile(session, s, cfg);
     const spans = new Map(s.records.map(record => [record, liveSpan(session, record, index)]));
-    return { schema: 1, compressionMode: this.mode(session), bc: this.hub.bc?.view(session), autoCompact: { ...s.autoCompact, enabled: cfg.autoCompactEnabled,
-      threshold: cfg.autoCompactThreshold, mode: cfg.autoCompactMode, running: this.jobs.has(session.id + ':autoCompact'),
+    return { schema: 1, frequency: { globalK: cfg.frequencyTargetK, targetK: s.frequencyTargetK ?? null, readOnly: delegated(session) },
+      compressionMode: this.mode(session), bc: this.hub.bc?.view(session), autoCompact: { ...s.autoCompact, enabled: cfg.autoCompactEnabled,
+      threshold: this.autoCompact.threshold(session, cfg), mode: cfg.autoCompactMode, running: this.jobs.has(session.id + ':autoCompact'),
       retry: !s.failures.autoCompact ? null : s.failures.autoCompact.count > cfg.backgroundMaxRetries &&
         s.failures.autoCompact.key === this.autoCompact.fingerprint(session, s, cfg) ? 'waiting-change' : 'retrying' },
       adaptive: { running: this.jobs.has(session.id + ':adaptive'), lastAt: s.adaptive?.lastAt ?? null,
@@ -898,7 +935,7 @@ ${r.summary}`).join('\n\n') || 'No matching saved summaries.';
         return { ...r, documentCount: documents.length, assetCount: assets.length, originalEventCount: (originalSeqs || sourceSeqs).length, live: Boolean(spans.get(record)) };
       }) }),
       backlog: backlogView(session, s, cfg, index, spans), eventsSincePrepare: s.eventsSincePrepare || 0, prepareDeferred: s.prepareDeferred || null,
-      prepareProgress: { current: s.eventsSincePrepare || 0, target: cfg.digestEvery, initial: !s.records.length, enabled: cfg.contextEnabled },
+      prepareProgress: { current: s.eventsSincePrepare || 0, target: this.mode(session) === 'adaptive' ? cadence.digestEvery : s.records.length ? cfg.digestEvery : cfg.digestWindow, initial: !s.records.length, enabled: cfg.contextEnabled },
       memoryCache: { cacheReadTokens: s.memoryCache?.cacheReadTokens ?? null, enabled: cfg.memoryCacheEnabled },
       limits: { batchWindows: cfg.prepareBatchWindows, concurrency: cfg.backgroundConcurrency, continueTokens: cfg.prepareContinueTokens },
       failures: s.failures, retry: Object.fromEntries(['prepare', 'coordinate'].map(kind => [kind, !s.failures[kind] ? null : this.waitsForMain(s, kind) ? 'waiting-main' : s.failures[kind].count > cfg.backgroundMaxRetries ? kind === 'prepare' && s.failures[kind].validation ? 'waiting-events' : 'manual' : 'retrying'])), notices: s.notices, trace: s.traceSlot ? { sourceSeq: s.traceSlot.sourceSeq, sourceAt: s.traceSlot.sourceAt, truncated: s.traceSlot.truncated } : null,
@@ -906,7 +943,7 @@ ${r.summary}`).join('\n\n') || 'No matching saved summaries.';
       manualQueued: s.manualQueue.length, manualOperation: this.manualSessions.get(session.id) || null,
       queuedOperations: s.manualQueue.map(q => q.operation || 'ready'),
       estimate: (() => { try { return this.estimate(session, s, index, spans, cfg); } catch { return null; } })(),
-      review: { lastAt: s.review.lastAt, newRecords: s.review.newRecords, every: cfg.coordinatorEvery,
+      review: { lastAt: s.review.lastAt, newRecords: s.review.newRecords, every: cadence.coordinatorEvery,
         dueAt: this.reviewTimers.get(session.id + ':coordinate')?.dueAt ?? null,
         choices: s.review.lastChoices || [], lastRejection: s.review.lastRejection || null, lastDiscard: s.review.lastDiscard || null, discarded: s.review.discarded || 0 } };
   }
@@ -930,6 +967,7 @@ ${r.summary}`).join('\n\n') || 'No matching saved summaries.';
     const cancelled = new Set([reason]);
     for (const [key, c] of this.controllers) if (ownsJob(key, id)) { c.abort(reason); cancelled.add(c.signal.reason); }
     for (const key of ids) {
+      this.feedback.sessions.delete(this.agents.get(key)?.session);
       const signal = this.autoCompact.signals.get(this.agents.get(key));
       if (signal?.aborted) cancelled.add(signal.reason);
     }

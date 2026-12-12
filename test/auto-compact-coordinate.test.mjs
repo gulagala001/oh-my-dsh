@@ -17,10 +17,12 @@ for (const scenario of ['accumulating', 'due', 'interrupted', 'pending']) test('
   const original = session.append('assistant/message', { turn: 1, step: 1,
     message: { id: 'source', role: 'assistant', source: { kind: 'model', model: 'fixture' }, content: [{ type: 'text', text: 'Recorded observations. '.repeat(600) }] } }, { surfaceOp: 'append' });
   const before = structuredClone(session.snapshotEvents()), ready = Promise.withResolvers(), calls = [];
+  // Keep the post-maintenance reading in the neutral band so four records are due.
+  const baseline = 425000;
   const hub = { store: { dir: directory }, scope: () => ({ mode: 'session', project: 'auto-coordinate' }),
-    config: () => ({ memoryCacheEnabled: false, contextEnabled: true, traceEnabled: false, autoCompactEnabled: true, autoCompactThreshold: 1000, coordinatorEvery: 4, coordinatorMinGapMs: 0 }),
+    config: () => ({ memoryCacheEnabled: false, contextEnabled: true, traceEnabled: false, autoCompactEnabled: true, coordinatorEvery: 4, coordinatorMinGapMs: 0 }),
     action() {}, event() {},
-    ctx: { sessions: { async flush() { return true; } }, tokenMeter: { measure(value) { return { totalTokens: Math.ceil(JSON.stringify(value.deriveMessages()).length / 4), nodes: [] }; } } },
+    ctx: { sessions: { async flush() { return true; } }, tokenMeter: { measure(value) { return { totalTokens: baseline + Math.ceil(JSON.stringify(value.deriveMessages()).length / 4), nodes: [] }; } } },
     async call(_agent, kind, request, signal) {
       calls.push(kind);
       if (kind === 'prepare') return { blocks: [{ type: 'tool-call', name: 'prepare_segment', arguments: { summary: 'Recorded observations retained.', documents: [] } }] };
@@ -33,7 +35,7 @@ for (const scenario of ['accumulating', 'due', 'interrupted', 'pending']) test('
       assert.ok(input.records.every(record => record.representation === 'detail'), 'Review reads the replaced surface, not the cancelled raw input');
       return { blocks: [{ type: 'tool-call', name: 'submit_context_choices', arguments: { choices: [] } }] };
     } };
-  const pipeline = hub.context = new ContextPipeline(hub, createHostAdapter(hub));
+  const pipeline = hub.context = new ContextPipeline(hub, { ...createHostAdapter(hub), safetyThreshold: () => baseline + 1000 });
   t.after(() => pipeline.dispose());
   const agent = { session, status: 'idle' };
   pipeline.agents.set(session.id, agent);

@@ -45,6 +45,7 @@ export const recommendedPlugins = [
     description: '在回答中使用交互图表、表单、计算器、模拟和小游戏。',
     category: '界面增强', url: 'https://github.com/gulagala001/dsh-intelligent-ui', githubRelease: 'gulagala001/dsh-intelligent-ui',
     hostBuilds: {
+      '0.3.0-rc.1': {"version": "0.3.0-rc.1.iui.1.0.22", "releaseTag": "v0.3.0-rc.1.iui.1.0.22", "asset": "dsh-intelligent-ui-0.3.0-rc.1.iui.1.0.22.tgz", "sha256": "0d87d0f8d3767e0fe0642a0f4923e303c717544a428300c5318070aec74eeccc", "dsh": "0.3.0-rc.1", "allowPrerelease": false},
       '0.2.2-rc.3': {"version": "0.2.2-rc.3.iui.1.0.19", "releaseTag": "v0.2.2-rc.3.iui.1.0.19", "asset": "dsh-intelligent-ui-0.2.2-rc.3.iui.1.0.19.tgz", "sha256": "3c30ba36166fbd3f3de38c2ba9d5f70aeeb563a64975d5991deaeb8e1a379632", "dsh": "0.2.2-rc.3", "allowPrerelease": false},
       '0.2.2-rc.2': {"version": "0.2.2-rc.2.iui.1.0.17", "releaseTag": "v0.2.2-rc.2.iui.1.0.17", "asset": "dsh-intelligent-ui-0.2.2-rc.2.iui.1.0.17.tgz", "sha256": "f516d2d1b175fa59eb33c5000378619cb51d8362a629d894641171001f7d2e1f", "dsh": "0.2.2-rc.2", "allowPrerelease": false},
       '0.2.2-rc.1': {"version": "0.2.2-rc.1.iui.1.0.15", "releaseTag": "v0.2.2-rc.1.iui.1.0.15", "asset": "dsh-intelligent-ui-0.2.2-rc.1.iui.1.0.15.tgz", "sha256": "ca13feb38d22570e2c94fc021038bbadf1ee91416f94ca01c3bccfb7ec4e4661", "dsh": "0.2.2-rc.1", "allowPrerelease": false},
@@ -70,6 +71,7 @@ export const recommendedPlugins = [
     description: '在「设置 → OMAA」选择 Codex、Grok Build、Cursor、Pi Coding Agent 或 ZCode 预设，沿用 DSH 会话和工具。',
     category: '智能体', url: 'https://github.com/gulagala001/oh-my-agents-above-all', githubRelease: 'gulagala001/oh-my-agents-above-all',
     hostBuilds: {
+      '0.3.0-rc.1': {"version": "0.3.0-rc.1.omaa.0.18.0", "releaseTag": "v0.3.0-rc.1.omaa.0.18.0", "asset": "oh-my-agents-above-all-0.3.0-rc.1.omaa.0.18.0.tgz", "sha256": "a5123293e72221dda205ea4a6108999af77eac768b97181f221a2e89b18793b2", "dsh": "0.3.0-rc.1", "allowPrerelease": false},
       '0.2.2-rc.5': {"version": "0.2.2-rc.5.omaa.0.17.16", "releaseTag": "v0.2.2-rc.5.omaa.0.17.16", "asset": "oh-my-agents-above-all-0.2.2-rc.5.omaa.0.17.16.tgz", "sha256": "abbcc6d4650584d0f370967af7e793c0d8207ef7649954cecf250cd34c8fc281", "dsh": "0.2.2-rc.5", "allowPrerelease": false},
       '0.2.2-rc.3': {"version": "0.2.2-rc.3.omaa.0.17.16", "releaseTag": "v0.2.2-rc.3.omaa.0.17.16", "asset": "oh-my-agents-above-all-0.2.2-rc.3.omaa.0.17.16.tgz", "sha256": "ea73b83f9b173c738e896c66c781f70939ebeb9fb122c0a3bf5870bf955b99c3", "dsh": "0.2.2-rc.3", "allowPrerelease": false},
       '0.2.2-rc.2': {"version": "0.2.2-rc.2.omaa.0.17.12", "releaseTag": "v0.2.2-rc.2.omaa.0.17.12", "asset": "oh-my-agents-above-all-0.2.2-rc.2.omaa.0.17.12.tgz", "sha256": "8504cf72aec4b899e00719ea0b522c7bb28714784cdd81f99a6a5a9ba733f5fc", "dsh": "0.2.2-rc.2", "allowPrerelease": false},

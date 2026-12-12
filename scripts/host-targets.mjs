@@ -3,6 +3,25 @@ const rc022 = commit => ({ commit, cordisVersion: "4.1.0", schemaVersion: "3.19.
   sdkLockSha256: "c24a38565023f08480f3832a554a676ad7479d36c0868063c85ad66ba6d3e68a" });
 
 export const hostTargets = Object.freeze({
+  "0.3.0-rc.1": {
+    "commit": "bb6cdc38265d7e445b9ae6e18ff025cc918a9b87",
+    "cordisVersion": "4.2.0",
+    "schemaVersion": "3.20.0",
+    "framework": {
+      "@deepseek-ai/cordis-plugin-logger-console": "1.2.0",
+      "@deepseek-ai/cordis-fetch-file": "1.0.4",
+      "@deepseek-ai/cordis-plugin-group": "1.2.0",
+      "@deepseek-ai/cordis-plugin-hmr": "1.2.0",
+      "@deepseek-ai/cordis-plugin-include": "1.2.0",
+      "@deepseek-ai/cosmokit": "1.10.0",
+      "@deepseek-ai/cordis-plugin-timer": "1.3.0",
+      "@deepseek-ai/cordis-element": "0.3.1",
+      "@deepseek-ai/cordis-plugin-loader": "1.2.0",
+      "@deepseek-ai/cordis-plugin-http": "1.6.1",
+      "@deepseek-ai/cordis": "4.2.0",
+      "@deepseek-ai/schemastery": "3.20.0"
+    }
+  },
   "0.3.0-alpha.1": {
     "commit": "741a7ae1a55f760398cf93ae3fd9dbd97cb07e90",
     "cordisVersion": "4.2.0-alpha.4",

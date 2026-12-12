@@ -375,7 +375,7 @@ export class Hub extends Service {
       } finally {
         if (request && this.requestStarts.get(session.id) === request) this.requestStarts.delete(session.id);
       }
-      if (!monitorOnly && !failed && event.type === 'assistant/message' && event.data.message?.source?.kind === 'model' && event.data.stream?.length) this.context.mainSucceeded(session, event.data.message.source);
+      if (!monitorOnly && !failed && event.type === 'assistant/message' && event.data.message?.source?.kind === 'model' && event.data.stream?.length) this.context.mainSucceeded(session, event.data.message.source, event.data.usage ?? output.usage);
     }
   }
   finishTasks(agent, turn, signal) {

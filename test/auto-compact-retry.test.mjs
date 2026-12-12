@@ -17,7 +17,7 @@ for (const failure of ['provider', 'cancel']) test(`Auto Compact retries unchang
   const original = structuredClone(session.snapshotEvents()), abort = new AbortController();
   let calls = 0;
   const hub = { store: { dir: directory }, scope: () => ({ mode: 'session', project: 'auto-retry' }),
-    config: () => ({ memoryCacheEnabled: false, contextEnabled: false, traceEnabled: false, autoCompactEnabled: true, autoCompactThreshold: 1000 }),
+    config: () => ({ memoryCacheEnabled: false, contextEnabled: false, traceEnabled: false, autoCompactEnabled: true }),
     action() {}, event() {},
     ctx: { sessions: { async flush() { return true; } }, tokenMeter: { measure(value) { return { totalTokens: 2000 + Math.ceil(JSON.stringify(value.deriveMessages()).length / 4), nodes: [] }; } } },
     async call(_agent, _kind, _request, signal) {
@@ -29,7 +29,7 @@ for (const failure of ['provider', 'cancel']) test(`Auto Compact retries unchang
       return { blocks: [{ type: 'tool-call', name: 'prepare_segment', arguments: { summary: 'Recorded observations retained.', documents: [] } }] };
     },
   };
-  const pipeline = hub.context = new ContextPipeline(hub, createHostAdapter(hub));
+  const pipeline = hub.context = new ContextPipeline(hub, { ...createHostAdapter(hub), safetyThreshold: () => 1000 });
   const agent = { session, status: 'idle', async runMaintenance(run) { return run(new AbortController().signal); } };
   pipeline.agents.set(session.id, agent);
   t.after(() => pipeline.dispose());
@@ -55,12 +55,12 @@ async function fixture(t) {
   const session = Session.create('auto-recovery');
   session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Keep my request.' }] }), { surfaceOp: 'append' });
   session.append('assistant/message', { turn: 1, step: 1, message: { id: 'source', role: 'assistant', source: { kind: 'model', model: 'fixture' }, content: [{ type: 'text', text: 'Observations. '.repeat(600) }] } }, { surfaceOp: 'append' });
-  const control = { calls: 0, tokens: 5000, error: null, route: { provider: 'fixture', model: 'one' }, config: { memoryCacheEnabled: false, contextEnabled: false, traceEnabled: false, autoCompactEnabled: true, autoCompactThreshold: 1000, backgroundMaxRetries: 2 } };
+  const control = { calls: 0, tokens: 5000, error: null, route: { provider: 'fixture', model: 'one' }, config: { memoryCacheEnabled: false, contextEnabled: false, traceEnabled: false, autoCompactEnabled: true, backgroundMaxRetries: 2 } };
   const hub = { store: { dir: directory }, scope: () => ({ mode: 'session', project: 'recovery' }), config: () => control.config,
     route: () => control.route, action() {}, event() {},
     ctx: { sessions: { async flush() { return true; } }, tokenMeter: { measure() { return { totalTokens: control.tokens, nodes: [] }; } } },
     async call() { control.calls++; if (control.error) throw control.error; return { blocks: [{ type: 'tool-call', name: 'prepare_segment', arguments: { summary: 'Observations retained.', documents: [] } }] }; } };
-  const pipeline = hub.context = new ContextPipeline(hub, createHostAdapter(hub));
+  const pipeline = hub.context = new ContextPipeline(hub, { ...createHostAdapter(hub), safetyThreshold: () => 1000 });
   const agent = { session, status: 'idle', async runMaintenance(run) { return run(new AbortController().signal); } };
   pipeline.agents.set(session.id, agent);
   t.after(() => pipeline.dispose());

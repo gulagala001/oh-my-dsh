@@ -1,3 +1,4 @@
+import { FrequencySlider } from '../frequency-slider.jsx';
 import React, { useEffect, useState } from 'react';
 import { api, qs, usePoll, useReader, useAction, Card, Stat, Tag, Seg, Table, Steps, StackBar, Ring, Empty, Skeleton, Alert, Button, KV, Icon, Drawer } from './ui.jsx';
 import { MotionPresence } from '../motion.mjs';
@@ -96,6 +97,16 @@ export function ContextSection({ sessionId, visible, go, params }) {
         onClick={() => s('/context/prepare', {}, '已开始')}>{adaptive ? '检查整理' : '准备摘要'}</Button>
       {!adaptive && !bc && <Button icon="hub" busy={action.busy === '/context/coordinate'} disabled={locked || c.coordinating} onClick={() => s('/context/coordinate', {}, '中枢已开始判断')}>运行中枢</Button>}
     </div>
+    {!bc && c.frequency && !c.frequency.readOnly && <Card title="压缩检查频率">
+      <FrequencySlider key={sessionId} value={c.frequency.targetK ?? c.frequency.globalK} disabled={locked}
+        onCommit={targetK => s('/context/frequency', { targetK }, '已调整本会话的检查频率')}/>
+      {c.autoCompact?.enabled && <small>Auto Compact · 实际触发线 {k(c.autoCompact.threshold)} tokens</small>}
+      <div className="omc-toolbar">
+        <small>{c.frequency.targetK == null ? '跟随全局' : '仅此会话'} · 只调节检查节奏，不强制压缩</small>
+        {c.frequency.targetK != null && <Button disabled={locked}
+          onClick={() => s('/context/frequency', { targetK: null }, '已恢复跟随全局')}>跟随全局</Button>}
+      </div>
+    </Card>}
     {bc && <Card title="Billion Context"><p>BC 管理自动压缩；资料归档、Dream、任务与原文回查继续运行。</p>
       <KV rows={[
         ['BC 发送上下文估算', c.bc.status?.sentTokens == null ? '等待请求读数' : `≈${k(c.bc.status.sentTokens)} tokens`],

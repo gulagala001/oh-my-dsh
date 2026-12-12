@@ -2,7 +2,7 @@
 
 <h1 align="center">Oh My DSH</h1>
 
-> **The local development build targets DSH 0.3.0 Alpha 1.** Your default preset stays in place. Choose **Oh My DSH** or **OMD PTC** for a new session. For browser enhancements, enable DSH Computer Use first, then enable the enhancement in **Settings → Oh My DSH → Features**. The release links and requirements below describe the previous public build.
+> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · Use the RC1 .tgz asset. The installation links below are for DSH 0.2.2. Your default preset stays in place. Choose **Oh My DSH** or **OMD PTC** for a new session. For browser enhancements, enable DSH Computer Use first, then enable the enhancement in **Settings → Oh My DSH → Features**.
 
 <p align="center"><strong>A more capable DSH workspace for sustained work.</strong><br>DeepSeek Harness plugin</p>
 

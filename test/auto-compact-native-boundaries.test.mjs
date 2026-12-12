@@ -34,7 +34,7 @@ async function fixture(t) {
   const controls = { calls: [], releases: [], pending: [], async flush() { return true; }, async reply() { throw Error('Unexpected model seam call'); } };
   const hub = { store: { dir: directory }, scope: () => ({ mode: 'session', project: 'auto-native-boundary' }),
     config: () => ({ contextEnabled: false, traceEnabled: false, autoCompactEnabled: true,
-      autoCompactMode: 'brief', autoCompactThreshold: 1000, coordinatorEvery: 999,
+      autoCompactMode: 'brief', coordinatorEvery: 999,
       digestLookback: 0, keepTailEvents: 0, flushIdleMs: 0 }),
     action() {}, event() {},
     ctx: { sessions: { flush: value => controls.flush(value) }, tokenMeter: { measure(value) {
@@ -45,7 +45,7 @@ async function fixture(t) {
       assert.equal(kind, 'prepare', 'No unrelated background request is allowed');
       return controls.reply(agent, input, signal);
     } };
-  const pipeline = hub.context = new ContextPipeline(hub, createHostAdapter(hub));
+  const pipeline = hub.context = new ContextPipeline(hub, { ...createHostAdapter(hub), safetyThreshold: () => 1000 });
   const agent = { session, status: 'idle' };
   pipeline.agents.set(session.id, agent);
   t.after(async () => {

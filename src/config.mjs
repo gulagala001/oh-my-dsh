@@ -2,7 +2,7 @@ import z from '@deepseek-ai/schemastery';
 import { DEFAULT_USD_CNY, DEFAULT_RATE_DATE } from './monitor-exchange.mjs';
 import { DEFAULT_IDENTITY } from './cc-adaptation/identity.mjs';
 import { personalityPatch, personalityPreset, migratePersonalityConfig } from './cc-adaptation/personality.mjs';
-import { CONTEXT_FREQUENCY_PRESETS } from './frequency.mjs';
+import { CONTEXT_FREQUENCY_PRESETS, frequencyBand } from './frequency.mjs';
 import { DEFAULT_IMAGE_RULES, validateImageRules } from './image-rules.mjs';
 import { PROMPT_STYLES, isPromptStyle } from './prompt-styles/options.mjs';
 import { TASK_VERIFICATION_MODES } from './task-verification.mjs';
@@ -21,9 +21,9 @@ const contextSwitches = {
   contextOptimizationEnabled: z.boolean().default(true),
 };
 const contextPreparation = {
+  frequencyTargetK: z.number().step(1).min(frequencyBand.min).max(frequencyBand.max).default(frequencyBand.defaultK),
   automaticReplace: z.boolean().default(true),
   autoCompactEnabled: z.boolean().default(false),
-  autoCompactThreshold: z.number().step(1).min(1).default(400000),
   autoCompactMode: z.union(['detail', 'brief']).default('detail'),
   preprocessBoundaries: z.boolean().default(false),
   memoryCacheEnabled: z.boolean().default(true),

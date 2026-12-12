@@ -109,6 +109,20 @@ export async function handleContextApi({ hub, ctx, req, res, url, session, agent
     } finally { req.off?.('aborted', abortRead); res.off?.('close', abortRead); }
   }
   if (path === '/context') { send(res, 200, hub.context.view(needSession(), { compact: url.searchParams.get('compact') === 'true' })); return true; }
+  if (path === '/context/frequency') {
+    if (req.method !== 'POST') { send(res, 405, { error: '请使用 POST' }); return true; }
+    const input = await readBody(req);
+    if (!input || !Object.hasOwn(input, 'targetK') || Object.keys(input).length !== 1) throw Error('会话频率仅接受 targetK 字段');
+    // Cold sessions may be edited without activating an agent. Recheck identity
+    // and delegation after reading the body; never resurrect a deleted archive.
+    const current = refreshSession ? await refreshSession() : { session, inspection };
+    const header = current.session?.header ?? current.inspection?.meta;
+    const key = current.session?.id ?? header?.id;
+    if (!key || !header || (id && id !== key) || current.archivedOnly || current.found === false) {
+      send(res, 404, { error: '会话不存在' }); return true;
+    }
+    send(res, 200, hub.context.setFrequency({ id: key, header }, input.targetK)); return true;
+  }
   if (path === '/context/mode') {
     if (req.method !== 'POST') { send(res, 405, { error: '请使用 POST' }); return true; }
     const { mode } = await readBody(req);

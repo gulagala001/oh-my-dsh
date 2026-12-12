@@ -2,7 +2,7 @@
 
 [中文](install.md) · [Home](../README_EN.md) · [Upgrade](upgrade_EN.md) · [Getting started](getting-started_EN.md)
 
-> **Local build** Use DSH 0.3.0 Alpha 1 with its supported Node.js and select the local `oh-my-dsh-*.omd.*.tgz`. Standalone plugins are optional. The downloads below refer to the earlier public release.
+> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · Use the RC1 .tgz asset. The installation links below are for DSH 0.2.2.
 
 **Requires:** DSH and Node.js **24.9.0+**. DSH 0.2.2 builds rc.3, rc.4 and rc.5 use the same package. OpenCU is built into OMD, so do not install it separately. If you do not have DSH yet, install [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) first.
 

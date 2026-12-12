@@ -48,3 +48,15 @@ test('withdrawn and incomplete updates leave the remaining releases usable',asyn
     assert.equal(issues.length,unavailable[0]?.assets.length===0?1:0);
   }
 });
+
+test('native releases never replace the legacy update channel',async()=>{
+  const {channelManifest}=await import('../src/version.mjs');
+  const native='0.3.0-rc.1.omd.1.10.0', legacy='0.2.2-rc.5.omd.1.9.9';
+  const inventory=[...bridgeVersions,legacy,native].map(release);
+  const feed=await reconcile(empty,inventory,asset);
+  assert.deepEqual(feed.nativeReleases.map(r=>r.version),[native]);
+  assert.ok(!feed.releases.some(r=>r.version===native));
+  assert.equal(versionStatus(bridgeVersions[0],validateManifest(feed),{hostVersion:'0.2.2-rc.3'}).latestVersion,legacy);
+  assert.equal(versionStatus(native,channelManifest(feed,native)).latestVersion,native);
+  assert.deepEqual(await reconcile(feed,inventory,asset),feed);
+});

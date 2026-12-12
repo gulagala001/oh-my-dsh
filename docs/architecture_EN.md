@@ -4,7 +4,7 @@
 
 ## Native services and enhancements
 
-On DSH `0.3.0-alpha.1`, the host supplies sessions, chat, the default preset, file observation, sandbox, shell, jobs, metering and Workflow execution. OMD adds context management, memory, verification and budgets to selected presets. PTC exposes `run_code` through the native registry. Workflow resumption requires a host tool that advertises it.
+On DSH `0.3.0-rc.1`, the host supplies sessions, chat, the default preset, file observation, sandbox, shell, jobs, metering and Workflow execution. OMD adds context management, memory, verification and budgets to selected presets. PTC exposes `run_code` through the native registry. Workflow resumption requires a host tool that advertises it.
 
 DSH handles desktop actions and permissions. The bundled OpenCU adds managed browsing, Chrome and Edge connections, annotations and downloads. Turning off the enhancement leaves native desktop control available. Turning off DSH Computer Use suspends the enhancement and retains the preference.
 

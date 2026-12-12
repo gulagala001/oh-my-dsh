@@ -1,3 +1,31 @@
+# Oh My DSH 1.10.0 · DSH 0.3.0-rc.1
+
+[中文](#zh-1100) · [English](#en-1100)
+
+<a id="zh-1100"></a>
+
+## 中文
+
+- 上下文检查频率可用滑块调节，默认目标 400–450K，支持单会话覆盖。结合新增输入、检查耗时、缓存复用和替换收益调频，不强制压缩。可选的 Auto Compact 跟随目标上沿再加 100K，不超过模型安全上限。
+- 改进并发会话、工具发现、工作流恢复、用量展示和六套主题的窄屏布局。保留 DSH 默认预设；新建会话选择 Oh My DSH 或 OMD PTC。
+- 适配 DSH 0.3.0 RC1。旧版 0.2.2 请使用对应的历史发行包。
+
+<a id="en-1100"></a>
+
+## English
+
+- Adjust the 400–450K soft target globally or per conversation. Background checks adapt to input growth, latency, cache reuse and savings without forcing replacement. Optional Auto Compact follows the upper edge plus 100K, capped at the safe model limit.
+- Improved session isolation, tool discovery, workflow recovery, usage reporting and narrow layouts across six themes. Choose Oh My DSH or OMD PTC without replacing the default preset.
+- Targets DSH 0.3.0 RC1. For DSH 0.2.2, use the corresponding earlier release.
+
+## 安装 / Installation
+
+DSH **0.3.0-rc.1** · Node.js **^24.22.3 || >=26.13.1**
+
+[固定安装包 / Install package](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/oh-my-dsh-0.3.0-rc.1.omd.1.10.0.tgz) · [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/SHA256SUMS)
+
+---
+
 # Oh My DSH 1.9.9 · DSH 0.2.2-rc.5
 
 [中文](#zh-199) · [English](#en-199)

@@ -1,3 +1,4 @@
+import { compactThresholdK, targetK } from '../frequency.mjs';
 import { hash, activeRecords, createSurfaceIndex, liveSpan, decodeResult, validatePrepared, newRecord, backlogView } from './core.mjs';
 import { preparationPlan } from './input-budget.mjs';
 import { SUMMARY_PROMPT_VERSION, PREPARE_TOOL } from './prompts.mjs';
@@ -7,7 +8,7 @@ import { cachedRouteKey } from './request-snapshots.mjs';
 export class AutoCompaction {
   constructor(pipeline) { this.pipeline = pipeline; this.signals = new WeakMap(); this.followups = new Set(); this.configuration = this.settingsKey(); }
   settingsKey(cfg = this.pipeline.config()) {
-    return JSON.stringify([cfg.autoCompactEnabled, cfg.autoCompactThreshold, cfg.autoCompactMode, cfg.memoryCacheEnabled, cfg.prepareInputTokens,
+    return JSON.stringify([cfg.autoCompactEnabled, cfg.autoCompactMode, cfg.memoryCacheEnabled, cfg.prepareInputTokens,
       cfg.digestWindow, cfg.digestLookback, cfg.digestMaxTokens, cfg.summaryTargetChars, cfg.backgroundMaxRetries]);
   }
   reconfigure(cfg) {
@@ -28,7 +29,10 @@ export class AutoCompaction {
       if (job) void job.then(restart, restart); else restart();
     }
   }
-  threshold(session, cfg = this.pipeline.config()) { return Math.min(cfg.autoCompactThreshold, this.pipeline.adapter.safetyThreshold?.(session) ?? Infinity); }
+  threshold(session, cfg = this.pipeline.config()) {
+    const low = cfg.activeTargetK ?? targetK(cfg, this.pipeline.store.peek?.(session.id));
+    return Math.min(compactThresholdK(low) * 1000, this.pipeline.adapter.safetyThreshold?.(session) ?? Infinity);
+  }
   used(session) { return this.pipeline.adapter.measureContext?.(session)?.totalTokens ?? this.pipeline.hub.ctx.tokenMeter?.measure(session)?.totalTokens ?? 0; }
   fingerprint(session, state, cfg) {
     const p = this.pipeline, agent = p.agents.get(session.id);
@@ -67,7 +71,7 @@ export class AutoCompaction {
   }
   check(agent, signal = this.signals.get(agent), { maintenance = true } = {}) {
     if (signal) this.signals.set(agent, signal);
-    const p = this.pipeline, session = agent.session, id = session.id, key = id + ':autoCompact', cfg = p.config();
+    const p = this.pipeline, session = agent.session, id = session.id, key = id + ':autoCompact', cfg = { ...p.config() };
     if (p.hub.bc?.active(session)) return Promise.resolve(null);
     if (p.closed || !cfg.autoCompactEnabled || session.header?.origin === 'subagent' || Number(session.header?.delegationDepth) > 0
       || p.agents.get(id) !== agent || p.adaptive.isManaged && !p.adaptive.isManaged(session)) return Promise.resolve(null);
@@ -79,6 +83,8 @@ export class AutoCompaction {
     }
     if (signal?.aborted || p.manualSessions.has(id)) return Promise.resolve(null);
     const s = p.state(session);
+    // Keep this run on its admitted band; the next check reads any slider change.
+    cfg.activeTargetK = targetK(cfg, s);
     this.reconcile(session, s, cfg);
     if (s.transaction || s.manualQueue.length || this.used(session) < this.threshold(session,cfg)) return Promise.resolve(null);
     const startedKey = this.fingerprint(session, s, cfg);
@@ -107,7 +113,7 @@ export class AutoCompaction {
       if (this.used(session) < this.threshold(session,cfg)) return null;
       s.pending = null;
       if (resumeReview) s.review.needed = true;
-      s.autoCompact = { ...s.autoCompact, lastAt: Date.now(), mode: cfg.autoCompactMode, threshold: cfg.autoCompactThreshold, beforeTokens: this.used(session), error: null, deferred: null };
+      s.autoCompact = { ...s.autoCompact, lastAt: Date.now(), mode: cfg.autoCompactMode, threshold: this.threshold(session, cfg), beforeTokens: this.used(session), error: null, deferred: null };
       p.store.save(s);
       let result = null;
       // A threshold trigger bypasses cadence, cooldown and the ordinary recent
@@ -155,7 +161,7 @@ export class AutoCompaction {
         title: cfg.autoCompactMode === 'brief' ? 'Auto Compact · 仅摘要' : 'Auto Compact · 摘要＋资料',
         detail: result ? '阈值触发后已立即应用' : '当前没有可安全缩减的内容，原文保留',
         savedTokens: s.autoCompact.beforeTokens - s.autoCompact.afterTokens,
-        data: { threshold: cfg.autoCompactThreshold, beforeTokens: s.autoCompact.beforeTokens, afterTokens: s.autoCompact.afterTokens } });
+        data: { threshold: s.autoCompact.threshold, beforeTokens: s.autoCompact.beforeTokens, afterTokens: s.autoCompact.afterTokens } });
       return result;
     };
     // Register the job before maintenance emits status or replacement events.
@@ -195,7 +201,7 @@ export class AutoCompaction {
         // Resume against the new surface only after releasing its exclusion.
         if (!reviewSignal.aborted && !p.closed && p.agents.get(id) === agent && p.config().contextEnabled
           && p.mode(session) !== 'adaptive' && !s.transaction && !p.reviewTimers.has(id + ':coordinate')
-          && (resumeReview || s.review.newRecords >= p.config().coordinatorEvery)) {
+          && (resumeReview || s.review.newRecords >= p.cadence(session, s).coordinatorEvery)) {
           void p.coordinate(agent, resumeReview, { retry: true }).catch(error => {
             if (!p.closed && p.agents.get(id) === agent) p.reportError(agent, 'coordinate', error);
           });

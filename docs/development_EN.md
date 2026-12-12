@@ -2,9 +2,9 @@
 
 Host factories preserve lazy dynamic imports and resolve them through the original component’s Loader tree when called. Platform-specific native dependencies must not enter the cross-platform startup preload list. `scripts/host-factory-imports.mjs` and its regression checks cover session migration, tools and metering factories.
 
-## Local testing on DSH 0.3.0-alpha.1
+## Local testing on DSH 0.3.0-rc.1
 
-Keep the pinned legacy build SDK for compatibility modules. Build the required standalone clients and OMD first. Run `npm run pack:native -- ../.local/<directory> [repository ...]` to stage the selected packages, or omit repository names for all 13. Staging sets Alpha 1 runtime peers, checks entrypoints and assets, and excludes legacy host replacements and desktop binaries from OMD. Release manifests are unchanged. The release workflow below describes the legacy build.
+Keep the pinned legacy build SDK for compatibility modules. Build the required standalone clients and OMD first. Run `npm run pack:native -- ../.local/<directory> [repository ...]` to stage the selected packages, or omit repository names for all 13. Staging sets RC1 runtime peers, checks entrypoints and assets, and excludes legacy host replacements and desktop binaries from OMD. Release manifests are unchanged. Set `OMD_NATIVE_HOST=0.3.0-alpha.1` to retest Alpha 1. The release workflow below describes the legacy build.
 
 Host clients resolve through the installed SDK with exact identity/version checks in `scripts/host-build-contracts.mjs`, for both pnpm and hoisted offline layouts. Reviewed fingerprints remain mandatory; module registration, style-owner counts and semantic replacements fail on ambiguity. Actual archive checks also verify source package metadata, declared entrypoints, install patches and shipped documentation targets; source-only documentation links to the public repository.
 

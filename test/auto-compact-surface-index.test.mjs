@@ -28,7 +28,7 @@ function fixture(count = 12, recordCount = 4, mode = 'detail') {
   const state = { records, failures: {}, manualQueue: [], review: { newRecords: 0 },
     binding: { project: 'synthetic', scope: 'session' } };
   const agent = { session, status: 'idle' };
-  const config = { autoCompactEnabled: true, autoCompactThreshold: 50, autoCompactMode: 'brief',
+  const config = { autoCompactEnabled: true, autoCompactMode: 'brief',
     contextEnabled: false, keepTailEvents: 0, traceEnabled: false, digestWindow: 1,
     prepareInputTokens: 10000, digestLookback: 0, summaryTargetChars: 1000 };
   const pipeline = {
@@ -37,7 +37,7 @@ function fixture(count = 12, recordCount = 4, mode = 'detail') {
     config: () => config, state: () => state, store: { save() {} }, releaseState() {},
     reportError(_agent, _kind, error) { throw error; },
     hub: { ctx: { tokenMeter: { measure: () => ({ totalTokens: tokens }) } }, action() {}, event() {} },
-    adapter: { pairing: { before: () => true, after: () => true }, message: text => ({ role:'user',content:[{type:'text',text}] }) },
+    adapter: { safetyThreshold: () => 50, pairing: { before: () => true, after: () => true }, message: text => ({ role:'user',content:[{type:'text',text}] }) },
     async applyReady(_agent, { ids }) {
       selected.push(ids); batchReads.push(nodeReads); tokens = 0;
       return { changed: true };

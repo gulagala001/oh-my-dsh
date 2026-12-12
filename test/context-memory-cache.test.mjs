@@ -164,8 +164,8 @@ test('bounded recovery survives an intervening provider failure without resettin
 });
 
 test('Auto Compact retains originals after a cached tool call and recovers through the bounded contract', async t=>{
-  const f=await fixture(t,{contextEnabled:false,autoCompactEnabled:true,autoCompactThreshold:100,autoCompactMode:'brief'});
-  f.hub.ctx.tokenMeter={measure:()=>({totalTokens:f.session.surface.nodes.includes(f.work[0].seq)?500:50,nodes:[]})};
+  const f=await fixture(t,{contextEnabled:false,autoCompactEnabled:true,autoCompactMode:'brief'});
+  f.hub.ctx.tokenMeter={measure:()=>({totalTokens:f.session.surface.nodes.includes(f.work[0].seq)?550000:50000,nodes:[]})};
   f.take();const original=f.session.snapshotEvents();
   f.reply(async request=>request.tools?.[0]?.name==='prepare_segment'
     ? [{type:'tool-call',name:'prepare_segment',arguments:{summary:'Observed result.',documents:[]}}]
@@ -214,8 +214,8 @@ test('disabled, released, changed-route and replaced-source requests cannot publ
 });
 
 test('Auto Compact can compress a cold session without a cached prefix or normal background work', async t => {
-  const f=await fixture(t,{contextEnabled:false,autoCompactEnabled:true,autoCompactThreshold:100,autoCompactMode:'brief'});
-  f.hub.ctx.tokenMeter={measure:()=>({totalTokens:f.session.surface.nodes.includes(f.work[0].seq)?500:50,nodes:[]})};
+  const f=await fixture(t,{contextEnabled:false,autoCompactEnabled:true,autoCompactMode:'brief'});
+  f.hub.ctx.tokenMeter={measure:()=>({totalTokens:f.session.surface.nodes.includes(f.work[0].seq)?550000:50000,nodes:[]})};
   await f.pipeline.autoCompact.check(f.agent);
   assert.equal(f.calls.length,1);assert.equal(f.calls[0].tools[0].name,'prepare_segment');
   assert.equal(f.state.records[0].mode,'brief');assert.ok(!f.session.surface.nodes.includes(f.work[0].seq));
@@ -321,8 +321,8 @@ test('adaptive request growth does not discard an in-flight result, but a new ro
 });
 
 test('Auto Compact resumes a new successful route arriving while its cancelled job is settling', async t => {
-  const f = await fixture(t, { contextEnabled: false, autoCompactEnabled: true, autoCompactThreshold: 100, autoCompactMode: 'brief' });
-  f.hub.ctx.tokenMeter = { measure: () => ({ totalTokens: f.session.surface.nodes.includes(f.work[0].seq) ? 500 : 50, nodes: [] }) };
+  const f = await fixture(t, { contextEnabled: false, autoCompactEnabled: true, autoCompactMode: 'brief' });
+  f.hub.ctx.tokenMeter = { measure: () => ({ totalTokens: f.session.surface.nodes.includes(f.work[0].seq) ? 550000 : 50000, nodes: [] }) };
   const late = Promise.withResolvers(); f.reply(() => late.promise);
   f.take();
   await f.ready.promise;
@@ -379,4 +379,36 @@ test('automatic cached preparation waits for a full first factual window and exc
   assert.equal(payload.summary_scope.event_seqs.length, 48);
   assert.ok(!payload.segment.some(entry => [control.seq, result.seq].includes(entry.seq)));
   assert.deepEqual(f.calls[0].messages.slice(0, -1), main.messages);
+});
+
+test('rapid main growth advances an adaptive check, but a keep does not repeat or edit the main prefix', async t => {
+  const f = await fixture(t, { coordinatorMinGapMs: 0 });
+  const { pipeline: p, session, state, agent } = f;
+  state.compressionMode = 'adaptive';
+  state.eventsSincePrepare = 2;
+  let tokens = 380000, pressure = 0.4;
+  p.adapter.measureContext = () => ({ totalTokens: tokens });
+  p.adapter.pressure = () => pressure;
+  f.reply(async () => [{ type: 'text', text: '{"action":"skip","reason":"Still working."}' }]);
+  const before = structuredClone(session.snapshotEvents());
+  const main = () => {
+    const request = f.take(f.main(), false);
+    p.mainSucceeded(session, request, { inputTokens: tokens, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  };
+  main();
+  await p.adaptive.check(agent);
+  assert.equal(f.calls.length, 0);
+  tokens = 430000;
+  main();
+  await p.jobs.get(session.id + ':adaptive');
+  assert.equal(f.calls.length, 1);
+  assert.equal(state.adaptive.lastDecision, 'skip');
+  assert.equal(p.feedback.read(session, state).kept, true);
+  pressure = 0.75;
+  state.eventsSincePrepare = 2;
+  await p.adaptive.check(agent);
+  assert.equal(state.adaptive.waitingReason, '等待新增内容或上下文压力增长');
+  assert.equal(f.calls.length, 1);
+  assert.equal(state.pending, null);
+  assert.deepEqual(session.snapshotEvents(), before);
 });

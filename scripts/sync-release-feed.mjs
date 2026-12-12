@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {compareVersions, releaseHostVersion, releaseProductVersion, validateManifest, versionStatus} from '../src/version.mjs';
+import {nativeRelease,compareVersions, releaseHostVersion, releaseProductVersion, validateManifest, versionStatus} from '../src/version.mjs';
 
 const repo = 'gulagala001/oh-my-dsh';
 const releaseRoot = 'https://github.com/' + repo + '/releases';
@@ -22,7 +22,7 @@ const publicBytes = async url => {
 };
 
 export async function reconcile(feed, releases, readAsset = publicBytes, eventTag = '', report = message => { throw Error(message); }) {
-  const rows = new Map(feed.releases.map(row => [row.version, {...row}]));
+  const rows = new Map([...feed.releases, ...(feed.nativeReleases ?? [])].map(row => [row.version, {...row}]));
   const seen = new Set();
   const invalid = new Set();
   for (const release of releases) {
@@ -87,7 +87,13 @@ export async function reconcile(feed, releases, readAsset = publicBytes, eventTa
     keep.add(bridge);
   }
   const result = {...feed,releases:[...ordered,...[...rows.values()].filter(row=>!seen.has(row.version))]};
-  const serialize = () => JSON.stringify(result,null,2)+'\n';
+  const split = () => {
+    const { nativeReleases: previous, ...legacy } = result;
+    const native = result.releases.filter(row => nativeRelease(row.version));
+    if (!native.length) return legacy;
+    return { ...legacy, releases: result.releases.filter(row => !nativeRelease(row.version)), nativeReleases: native };
+  };
+  const serialize = () => JSON.stringify(split(),null,2)+'\n';
   // 1.8.1 reads at most 500 rows and 256 KiB. Retain each host's newest update and the migration entries.
   const limit = 256 * 1024, removed = new Set();
   // Measure an entry at the exact JSON nesting/indentation used in the
@@ -117,13 +123,14 @@ export async function reconcile(feed, releases, readAsset = publicBytes, eventTa
   }
   if (result.releases.length > 500 || Buffer.byteLength(serialize()) > limit)
     throw Error('Cannot fit the update feed without removing a required migration');
-  const checked=validateManifest(result);
+  const published = split();
+  const checked=validateManifest(published);
   for(const rc of [3,4,5]){
     const host='0.2.2-rc.'+rc;
     const status=versionStatus(host+'.omd.1.9.0',checked,{hostVersion:host});
     if(!seen.has(status.latestVersion)) report('Latest update has no public package for '+host);
   }
-  return result;
+  return published;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -78,16 +78,21 @@ export class AdaptiveCompaction {
     if (force) this.forced.add(id);
     force ||= this.forced.has(id);
     const s = p.state(session), status = s.adaptive ||= {};
-    const snapshots = this.snapshots.candidates(session);
     const wait = reason => { if (status.waitingReason !== reason) { status.waitingReason = reason; p.store.save(s); } };
-    const usable = snapshots.filter(snapshot => snapshot.userRevision === userRevision(session));
     if (s.transaction || s.pending || s.manualQueue.length) { wait('等待已有替换或手动操作完成'); return; }
     if (!force && (status.failures || 0) > cfg.backgroundMaxRetries) { wait('检查失败，等待手动重试'); return; }
-    const pressure = p.adapter.pressure?.(session) ?? 0;
-    if (!force && (s.eventsSincePrepare || 0) < cfg.digestEvery && pressure < 0.7) { wait('等待新增内容或上下文压力增长'); return; }
-    if (!force && Date.now() - (status.lastAt || 0) < cfg.coordinatorMinGapMs) {
-      wait('等待后台检查间隔'); this.schedule(agent, cfg.coordinatorMinGapMs - (Date.now() - status.lastAt)); return;
+    const tokens = p.contextTokens(session);
+    const cadence = force ? cfg : p.cadence(session, s, cfg, tokens);
+    const pressure = p.adapter.pressure?.(session, tokens) ?? 0;
+    // Pressure still permits the first probe. A skip must not make every
+    // subsequent step pay for the same long prefix. Keep the high-pressure escape.
+    const pressureDue = pressure >= 0.85 || (pressure >= 0.7 && !p.feedback.read(session, s)?.kept);
+    if (!force && (s.eventsSincePrepare || 0) < cadence.digestEvery && !pressureDue) { wait('等待新增内容或上下文压力增长'); return; }
+    if (!force && Date.now() - (status.lastAt || 0) < cadence.coordinatorMinGapMs) {
+      wait('等待后台检查间隔'); this.schedule(agent, cadence.coordinatorMinGapMs - (Date.now() - status.lastAt)); return;
     }
+    const snapshots = this.snapshots.candidates(session);
+    const usable = snapshots.filter(snapshot => snapshot.userRevision === userRevision(session));
     const events = preparationPlan(p, agent, s, cfg)?.events ?? null;
     let built, reason;
     for (const snapshot of status.rejectionDetails?.reason === 'tool-call' ? [] : usable) {
@@ -151,6 +156,7 @@ export class AdaptiveCompaction {
   run(agent, { snapshot, raw, selected, offeredPrepared, request, fingerprint, status, s, cfg }) {
     const p = this.pipeline, session = agent.session, id = session.id, key = id + ':adaptive';
     const controller = new AbortController(), revision = s.compressionModeRevision || 0, seenEvents = s.eventsSincePrepare || 0;
+    const finishReview = p.feedback.begin(session);
     const signatures = new Map(offeredPrepared.map(r => [r.id, recordSnapshot(session, r)]));
     const rawSignature = raw ? hash(raw.map(e => [e.seq, e.type, e.data])) : null;
     status.lastAt = Date.now(); status.waitingReason = null; status.error = null; status.cacheReadTokens = null;
@@ -171,6 +177,7 @@ export class AdaptiveCompaction {
       if (s.transaction || s.pending || userRevision(session) !== snapshot.userRevision) { status.lastDecision = 'stale'; status.reason = '用户要求或替换状态已变化，未提交旧结果'; p.store.save(s); return; }
       if (value.action === 'skip') {
         if (value.prepared !== undefined || value.choices?.length) throw Error('不压缩的回复不能提交替换内容');
+        finishReview?.(true, result.usage);
         status.lastKey = fingerprint; status.lastDecision = 'skip'; status.reason = value.reason || '本次保留当前上下文'; status.failures = 0; delete status.rejectionDetails;
         p.hub.event?.(session, { kind: 'adaptive', status: 'skip', title: '主动整理：保留', detail: status.reason, data: { cacheReadTokens: result.usage?.cacheReadTokens ?? null } });
         s.eventsSincePrepare = Math.max(0, (s.eventsSincePrepare || 0) - seenEvents);
@@ -206,6 +213,7 @@ export class AdaptiveCompaction {
       }
       s.pending = { id: randomUUID(), createdAt: Date.now(), source: 'adaptive', routeKey: routeKey(snapshot.request), userRevision: userRevision(session), choices: normalized, summaryPromptVersion: SUMMARY_PROMPT_VERSION };
       p.hub.action(session, 'contextDecisions', 1);
+      finishReview?.(false, result.usage);
       status.lastKey = fingerprint; status.lastDecision = 'compress'; status.reason = value.reason || '已准备替换，等待安全请求边界'; status.failures = 0; delete status.rejectionDetails;
       p.hub.event?.(session, { kind: 'adaptive', status: 'success', title: '主动整理：准备替换', detail: status.reason,
         count: normalized.reduce((n, c) => n + (c.action === 'keep' ? 0 : c.ids.length), 0), data: { newRecord: Boolean(record) } });
