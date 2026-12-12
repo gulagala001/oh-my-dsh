@@ -6,7 +6,7 @@ OMD keeps DSH's native tools, skills, sessions and third-party plugin entries.
 
 ## Installation and coexistence
 
-OMD 1.10.0 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2.
+OMD 1.10.1 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2.
 
 For other plugins, follow their installation instructions.
 

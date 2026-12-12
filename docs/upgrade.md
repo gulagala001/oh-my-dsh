@@ -10,7 +10,7 @@
 
 记下 DSH 的完整版本、桌面版还是网页版、数据目录（`DSH_HOME`）和 profile。桌面版的 profile 是 `desktop`，网页版沿用你启动命令里的 profile。终端里的 `dsh` 不一定是你正在用的那一份。
 
-OMD 1.10.0 面向 DSH 0.3.0 RC1，旧版 DSH 请使用对应的历史包。
+OMD 1.10.1 面向 DSH 0.3.0 RC1，旧版 DSH 请使用对应的历史包。
 
 <a id="2-停止并完整备份"></a>
 

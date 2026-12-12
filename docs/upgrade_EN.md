@@ -10,7 +10,7 @@ For a first install, see the [installation guide](install_EN.md). This page is f
 
 Note the full DSH version, desktop or web, the data directory (`DSH_HOME`) and the profile. The desktop profile is `desktop`; the web version keeps the profile in your start command. The `dsh` on your terminal path may not be the one you actually use.
 
-OMD 1.10.0 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2.
+OMD 1.10.1 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2.
 
 <a id="backup"></a>
 
