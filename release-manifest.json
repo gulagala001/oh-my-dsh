@@ -1971,6 +1971,16 @@
   "versionPolicy": "dsh-aligned",
   "nativeReleases": [
     {
+      "version": "0.3.0-rc.1.omd.1.10.2",
+      "severity": "normal",
+      "unpublished": false,
+      "title": "Oh My DSH 1.10.2",
+      "notes": [
+        "工作流接入会话面板，MCP 文件管理随原生连接器切换；修复未读失败状态。"
+      ],
+      "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.2"
+    },
+    {
       "version": "0.3.0-rc.1.omd.1.10.1",
       "severity": "normal",
       "unpublished": false,
@@ -1989,16 +1999,6 @@
         "压缩检查频率支持按会话调整；适配 DSH 0.3.0 RC1。"
       ],
       "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.0"
-    },
-    {
-      "version": "0.3.0-rc.1.omd.1.10.2",
-      "severity": "normal",
-      "unpublished": true,
-      "title": "Oh My DSH 1.10.2",
-      "notes": [
-        "工作流接入会话面板，MCP 文件管理随原生连接器切换；修复未读失败状态。"
-      ],
-      "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.2"
     }
   ]
 }
