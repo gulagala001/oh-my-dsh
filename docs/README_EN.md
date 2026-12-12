@@ -6,7 +6,7 @@
 
 [Install](install_EN.md) → [Getting started](getting-started_EN.md) → [Usage guide](usage_EN.md)
 
-OMD 1.10.1 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2.
+OMD 1.10.2 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2.
 
 <a id="version-and-scope"></a>
 <a id="find-what-you-need"></a>

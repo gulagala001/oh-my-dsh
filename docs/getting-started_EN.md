@@ -6,7 +6,7 @@ This page assumes you installed OMD following the [installation guide](install_E
 
 ## 1. Check the version and model
 
-Open **Settings → Oh My DSH → About** and check that the current version is 1.10.1 and DSH is 0.3.0-rc.1. The desktop and web versions use different profiles, so make sure OMD is in the one you are using.
+Open **Settings → Oh My DSH → About** and check that the current version is 1.10.2 and DSH is 0.3.0-rc.1. The desktop and web versions use different profiles, so make sure OMD is in the one you are using.
 
 OMD uses the models configured in DSH and comes with no account. Working with files needs a model that supports tool calls; reading screenshots needs image input.
 

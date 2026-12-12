@@ -6,7 +6,7 @@
 
 [安装](install.md) → [首次使用](getting-started.md) → [使用指南](usage.md)
 
-OMD 1.10.1 面向 DSH 0.3.0 RC1，旧版 DSH 请使用对应的历史包。
+OMD 1.10.2 面向 DSH 0.3.0 RC1，旧版 DSH 请使用对应的历史包。
 
 <a id="版本与文档范围"></a>
 <a id="按需查阅"></a>
