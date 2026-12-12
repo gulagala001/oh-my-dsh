@@ -1971,16 +1971,6 @@
   "versionPolicy": "dsh-aligned",
   "nativeReleases": [
     {
-      "version": "0.3.0-rc.1.omd.1.10.1",
-      "severity": "normal",
-      "unpublished": true,
-      "title": "Oh My DSH 1.10.1",
-      "notes": [
-        "恢复侧栏分组和用量跳转，合并会话面板与模型入口，修复旧预设新建会话失败。"
-      ],
-      "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.1"
-    },
-    {
       "version": "0.3.0-rc.1.omd.1.10.0",
       "severity": "normal",
       "unpublished": false,
@@ -1989,6 +1979,16 @@
         "压缩检查频率支持按会话调整；适配 DSH 0.3.0 RC1。"
       ],
       "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.0"
+    },
+    {
+      "version": "0.3.0-rc.1.omd.1.10.1",
+      "severity": "normal",
+      "unpublished": true,
+      "title": "Oh My DSH 1.10.1",
+      "notes": [
+        "恢复侧栏分组和用量跳转，合并会话面板与模型入口，修复旧预设新建会话失败。"
+      ],
+      "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.1"
     }
   ]
 }
