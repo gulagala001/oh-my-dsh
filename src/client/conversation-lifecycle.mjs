@@ -11,7 +11,7 @@ const usableOwner = owner => owner.uid !== null && (owner.state === 1 || owner.s
 // only its Conversation consumer suspended while the source roster changes.
 // Root ownership lets this presentation guard survive an OMD HMR gap.
 export function installConversationLifecycle(ctx) {
-  const root = ctx.root;
+  const root = (ctx[Symbol.for('cordis.root')] ?? ctx.root);
   if (root[runtimeKey]) return root[runtimeKey];
   const slots = root.get('slots');
   const listeners = new Set();

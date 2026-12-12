@@ -4,18 +4,13 @@ import { TODO_META, TASK_CONTEXT_META, taskContextMeta, latestTaskContext, witho
 import { TODOLIST_EVENT, readTaskSnapshot, normalizeTaskSnapshot, passedTest, textOnly, todosOf } from './task-ledger.mjs';
 import { promptText } from './cc-adaptation/texts.mjs';
 import { withoutTaskVerification } from './task-verification.mjs';
-// Task ledger carried over from the earlier OMD ledger: preserve excerpts, anchors, item operations and evidence.
-// DSH V3 events and a unified model-facing tool are wired in tasks.mjs.
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { isDeepStrictEqual } from 'node:util'
 import { accessSync, constants, realpathSync } from 'node:fs'
 import { resolve as resolvePath, extname } from 'node:path'
 
-/** 新用户输入时投递的任务提醒。 */
 export const TODO_NUDGE = promptText('runtime/task-nudge.md') + '\n\n'
-/** run 失败输出尾巴长度（回执 output tail 的截取；「tail」语义是拍板文案自带的，非预算限制） */
 const RUN_TAIL_CHARS = 2000
-/** 单个测试文件的执行上限（对齐本仓 run_verify 前例 tsc 300s；防挂死拖住取证轮） */
 const RUN_TIMEOUT_MS = 300_000
 // Select optional pytest by its actual installation, never by test output.
 // exec replaces the interpreter for plain scripts, preserving their ordinary
@@ -30,8 +25,6 @@ if importlib.util.find_spec('pytest') is not None:
     if status != 5:
         sys.exit(status)
 os.execv(sys.executable, [sys.executable, path])`
-
-// ---------- transcript（单编号 [n]，取自会话全量日志、不受手术影响） ----------
 
 // Native source references distinguish restored copies from new human input.
 // Equal text alone is not identity: two genuine submissions remain distinct.
@@ -64,8 +57,6 @@ export function transcriptText(session) {
     : '(No user messages in this session yet)'
 }
 
-// ---------- Quote anchors: unique matches, ignoring punctuation and whitespace ----------
-
 /** 折叠噪音：空白、标点、符号一律去掉；返回折叠文本与「折叠位 → 原文 UTF-16 偏移」映射 */
 const NOISE = /[\s\p{P}\p{S}]/u
 function fold(text) {
@@ -96,7 +87,7 @@ function locate(text, from, to) {
   if (t.length > 1) return { err: 'multi', field: 'to', count: t.length }
   const start = h.map[f[0]]
   const end = h.map[t[0] + nt.length - 1] + 1
-  if (t[0] < f[0] || end <= start) return { err: 'inverted' }
+  if (t[0] < f[0] || t[0] + nt.length < f[0] + nf.length || end <= start) return { err: 'inverted' }
   return { ok: true, start, end }
 }
 const locateErrText = (r, where) => r.err === 'multi'
@@ -104,8 +95,6 @@ const locateErrText = (r, where) => r.err === 'multi'
   : r.err === 'none'
     ? `Rejected: no match for "${r.field}" in ${where}.`
     : `Rejected: "to" ends before "from" begins in ${where}.`
-
-// ---------- Ledger and evidence rendering ----------
 
 const box4 = (done) => done ? '[done]' : '[    ]'
 /** 含节选原文的完整树（op:view 与变更回执共用） */
@@ -115,13 +104,14 @@ function renderTree(rec) {
   const appendTask = (t, suffix) => {
     lines.push(`  ${t.id} ${box4(t.done)} ${t.title}${suffix}`)
   }
+  const groups = Map.groupBy(rec.tasks, task => task.anchor?.excerpt)
   for (const ex of rec.excerpts) {
     lines.push(`${ex.id} [msg ${ex.msg}] "${ex.text}"`)
-    for (const t of rec.tasks.filter(t => t.anchor?.excerpt === ex.id)) {
+    for (const t of groups.get(ex.id) ?? []) {
       appendTask(t, ` ← "${ex.text.slice(t.anchor.start, t.anchor.end)}"`)
     }
   }
-  for (const t of rec.tasks.filter(t => !t.anchor)) appendTask(t, ' — legacy task; add its original-wording anchor with op:edit')
+  for (const t of rec.tasks) if (!t.anchor) appendTask(t, ' — legacy task; add its original-wording anchor with op:edit')
   return lines.join('\n')
 }
 // Incomplete timed-out runs are distinct from completed failing runs.
@@ -149,8 +139,6 @@ const deficitClause = (l) => l.kind === 'text'
   : `${l.id} test ${testLabel(l)}, ${runState(l)}`
 const reviewClause = (l) => `${l.id} text — "${l.note}"${l.reason ? ` — your reason no higher rung was runnable: "${l.reason}"` : ''}`
 const REVIEW_TAIL = promptText('runtime/evidence-review.md')
-
-// ---------- 测试运行器（op:run 真执行；按扩展名定运行器，py 走 pytest→裸跑级联） ----------
 
 /** 按文件扩展名选择运行器；未知扩展名只认可执行文件。 */
 export function runnerFor(p) {
@@ -191,8 +179,6 @@ async function runTestLink(link, real, execute, timeoutMs) {
   return run(real, [])
 }
 
-// ---------- 清单存储（会话持久：每次变更 append 快照事件，重启从事件恢复） ----------
-
 export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEnabled = () => true } = {}) {
   const describe = (session, text) => verificationEnabled(session) ? text : withoutTaskVerification(text)
   // Continuation control belongs to one running turn, never to task completion.
@@ -221,6 +207,7 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
     control.checkedThrough = events.length
     return control
   }
+  const byId = items => new Map(items.map(item => [item.id, item]))
   const getRec = session => readTaskSnapshot(session).record
   // Appending the canonical event is the commit. Concurrent native task edits
   // cannot be overwritten by a verification command that started earlier.
@@ -240,13 +227,13 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
   }
 
   /** 全局 anchor 定位（add/edit）：显式 excerpt id 优先；否则唯一命中的节选；跨节选歧义/多命中/无命中硬拒 */
-  const resolveAnchor = (excerpts, anchor) => {
+  const resolveAnchor = (excerpts, anchor, index) => {
     if (!anchor || typeof anchor.from !== 'string' || !anchor.from || typeof anchor.to !== 'string' || !anchor.to) {
       return { error: 'Rejected: every task needs anchor.from and anchor.to.' }
     }
     let pool = excerpts
     if (anchor.excerpt !== undefined && anchor.excerpt !== null && anchor.excerpt !== '') {
-      const ex = excerpts.find(x => x.id === anchor.excerpt)
+      const ex = index.get(anchor.excerpt)
       if (!ex) return { error: `Rejected: unknown excerpt id ${anchor.excerpt}.` }
       pool = [ex]
     }
@@ -267,7 +254,18 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
     return { error: `Rejected: the anchor ("${anchor.from}" → "${anchor.to}") matches no excerpt.` }
   }
   /** 建一条任务进 next 账面；返回错误文案或 undefined */
-  const buildTask = (next, entry, fixedExcerpt) => {
+  const taskKey = (title, anchor) => JSON.stringify([title, anchor?.excerpt, anchor?.start, anchor?.end])
+  const taskIndex = next => {
+    const owners = new Map()
+    const add = (key, id) => {
+      if (!owners.has(key)) owners.set(key, new Set())
+      owners.get(key).add(id)
+    }
+    for (const t of next.tasks) add(taskKey(t.title, t.anchor), t.id)
+    return { add, excerpts: byId(next.excerpts), first: key => owners.get(key)?.values().next().value,
+      remove: t => owners.get(taskKey(t.title, t.anchor)).delete(t.id) }
+  }
+  const buildTask = (next, index, entry, fixedExcerpt) => {
     const title = typeof entry?.title === 'string' ? entry.title.trim() : ''
     if (!title) return 'Rejected: every task needs a one-line title.'
     let a
@@ -279,13 +277,15 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
       if (!r.ok) return locateErrText(r, 'the new excerpt')
       a = { excerpt: fixedExcerpt.id, from: entry.anchor.from, to: entry.anchor.to, start: r.start, end: r.end }
     } else {
-      const r = resolveAnchor(next.excerpts, entry.anchor)
+      const r = resolveAnchor(next.excerpts, entry.anchor, index.excerpts)
       if (r.error) return r.error
       a = { excerpt: r.excerpt, from: entry.anchor.from, to: entry.anchor.to, start: r.start, end: r.end }
     }
     // The same title and anchor identify an existing task, not a second item.
-    const dup = next.tasks.find(t => t.title === title && t.anchor?.excerpt === a.excerpt && t.anchor.start === a.start && t.anchor.end === a.end)
-    if (dup) return `Rejected: task "${title}" with the same anchor already exists as ${dup.id}.`
+    const key = taskKey(title, a), dup = index.first(key)
+    if (dup) return `Rejected: task "${title}" with the same anchor already exists as ${dup}.`
+    if (!Number.isSafeInteger(next.nextT + 1)) return 'Rejected: task ID counter exceeded safe integer limit.'
+    index.add(key, `T${next.nextT}`)
     next.tasks.push({ id: `T${next.nextT++}`, title, anchor: a, done: false, links: [] })
     return undefined
   }
@@ -340,12 +340,13 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
         if (!loc.ok) return err(locateErrText(loc, `message [${m.n}]`))
       }
       const next = clone(rec)
+      if (!Number.isSafeInteger(next.nextE + 1)) return err('Rejected: excerpt ID counter exceeded safe integer limit.')
       const ex = { id: `E${next.nextE++}`, msg: m.n, from: args.from, to: args.to, text: m.text.slice(loc.start, loc.end) }
       next.excerpts.push(ex)
       const entries = Array.isArray(args.tasks) ? args.tasks : []
-      const firstT = next.nextT
+      const firstT = next.nextT, existing = taskIndex(next)
       for (const [index, entry] of entries.entries()) {
-        const e = buildTask(next, entry, ex)
+        const e = buildTask(next, existing, entry, ex)
         if (e) return excerptTaskError(e, entry, index, ex, m)
       }
       commit(session, rec, next)
@@ -357,18 +358,19 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
       const entries = Array.isArray(args.tasks) ? args.tasks : []
       if (!entries.length) return err(`Rejected: op:${op} requires tasks.`)
       const next = clone(rec)
-      const echo = []
+      const echo = [], index = taskIndex(next)
       if (op === 'add') {
         const firstT = next.nextT
         for (const entry of entries) {
-          const e = buildTask(next, entry)
+          const e = buildTask(next, index, entry)
           if (e) return err(e)
         }
         echo.push(`Tasks added: ${Array.from({ length: next.nextT - firstT }, (_, i) => `T${firstT + i}`).join(', ')}.`)
       } else {
+        const tasks = byId(next.tasks)
         for (const entry of entries) {
           if (typeof entry?.id !== 'string' || !entry.id) return err('Rejected: op:edit requires an id on every task entry.')
-          const t = next.tasks.find(x => x.id === entry.id)
+          const t = tasks.get(entry.id)
           if (!t) return err(`Rejected: unknown task id ${entry.id}.`)
           const hasTitle = typeof entry.title === 'string' && entry.title.trim()
           const hasAnchor = entry.anchor !== undefined && entry.anchor !== null
@@ -376,7 +378,7 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
           const title = hasTitle ? entry.title.trim() : t.title
           let anchor = t.anchor
           if (hasAnchor) {
-            const r = resolveAnchor(next.excerpts, entry.anchor)
+            const r = resolveAnchor(next.excerpts, entry.anchor, index.excerpts)
             if (r.error) return err(r.error)
             anchor = { excerpt: r.excerpt, from: entry.anchor.from, to: entry.anchor.to, start: r.start, end: r.end }
           }
@@ -385,6 +387,10 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
             echo.push(describe(session, `Task ${t.id} unchanged — its checkmark and verification links were preserved.`))
             continue
           }
+          const lookup = taskKey(title, anchor), dup = index.first(lookup)
+          if (dup) return err(`Rejected: task "${title}" with the same anchor already exists as ${dup}.`)
+          index.remove(t)
+          index.add(lookup, t.id)
           t.title = title; t.anchor = anchor
           // Only a changed task invalidates its completion and evidence, not the files.
           t.done = false
@@ -399,12 +405,9 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
     if (op === 'remove') {
       const ids = Array.isArray(args.ids) ? args.ids : []
       if (!ids.length) return err('Rejected: op:remove requires ids.')
-      const next = clone(rec)
-      for (const id of ids) {
-        const i = next.tasks.findIndex(t => t.id === id)
-        if (i < 0) return err(`Rejected: unknown task id ${id}.`)
-        next.tasks.splice(i, 1)
-      }
+      const next = clone(rec), remaining = byId(next.tasks)
+      for (const id of ids) if (!remaining.delete(id)) return err(`Rejected: unknown task id ${id}.`)
+      next.tasks = [...remaining.values()]
       commit(session, rec, next)
       return { text: `Tasks removed: ${ids.join(', ')}.\n\n${renderTree(next)}` }
     }
@@ -417,10 +420,10 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
     const ups = Array.isArray(updates) ? updates : []
     if (!ups.length) return err('Rejected: op:check requires updates.')
     const next = clone(rec)
-    const seen = []
+    const seen = [], tasks = byId(next.tasks)
     for (const u of ups) {
       if (typeof u?.id !== 'string' || typeof u?.done !== 'boolean') return err('Rejected: every update needs id and done.')
-      const t = next.tasks.find(x => x.id === u.id)
+      const t = tasks.get(u.id)
       if (!t) return err(`Rejected: unknown task id ${u.id}.`)
       delete t.inProgress
       t.done = u.done
@@ -440,10 +443,10 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
       const next = clone(rec)
       const entries = Array.isArray(args.links) ? args.links : []
       if (!entries.length) return err('Rejected: op:link requires links.')
-      const staged = []
+      const staged = [], tasks = byId(next.tasks)
       for (const [index, e] of entries.entries()) {
         if (typeof e?.task !== 'string' || !e.task) return err(`Rejected: links[${index}].task is required. ${next.tasks.length ? `Use an existing task ID: ${next.tasks.map(t => t.id).join(', ')}.` : 'No tasks have been recorded; correct the rejected todo_write call before linking evidence.'} No links were saved.`)
-        const t = next.tasks.find(x => x.id === e?.task)
+        const t = tasks.get(e.task)
         if (!t) return err(`Rejected: unknown task id ${e?.task}.`)
         if (e.kind !== 'test' && e.kind !== 'text') return err('Rejected: kind must be "test" or "text".')
         if (e.kind === 'test' && (typeof e.path !== 'string' || !e.path.trim())) return err('Rejected: kind "test" requires path.')
@@ -456,6 +459,7 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
       }
       const made = []
       for (const s of staged) {
+        if (!Number.isSafeInteger(next.nextL + 1)) return err('Rejected: link ID counter exceeded safe integer limit.')
         const link = { id: `L${next.nextL++}`, kind: s.kind, path: s.path, note: s.note, reason: s.reason, lastRun: null, ...(s.kind === 'test' ? { cmd: s.cmd } : { asked: false }) }
         s.task.links.push(link)
         made.push({ link, task: s.task })
@@ -469,9 +473,10 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
       const next = clone(rec)
       let targets = next.tasks
       if (Array.isArray(args.tasks) && args.tasks.length) {
+        const tasks = byId(next.tasks)
         targets = []
         for (const id of new Set(args.tasks)) {
-          const t = next.tasks.find(x => x.id === id)
+          const t = tasks.get(id)
           if (!t) return err(`Rejected: unknown task id ${id}.`)
           targets.push(t)
         }
@@ -520,13 +525,14 @@ export function createTodoStore({ runTimeoutMs = RUN_TIMEOUT_MS, verificationEna
       const next = clone(rec)
       const ids = Array.isArray(args.ids) ? args.ids : []
       if (!ids.length) return err('Rejected: op:unlink requires ids.')
-      const found = []
+      const found = [], owners = new Map(), removed = new Set(ids)
+      for (const task of next.tasks) for (const link of task.links) owners.set(link.id, task)
       for (const id of ids) {
-        const t = next.tasks.find(x => x.links.some(l => l.id === id))
+        const t = owners.get(id)
         if (!t) return err(`Rejected: unknown link id ${id}.`)
         found.push([t, id])
       }
-      for (const [t, id] of found) t.links = t.links.filter(l => l.id !== id)
+      for (const t of new Set(found.map(([task]) => task))) t.links = t.links.filter(l => !removed.has(l.id))
       commit(session, rec, next)
       return { text: `Unlinked: ${found.map(([t, id]) => `${id} (${t.id})`).join(', ')}.` }
     }

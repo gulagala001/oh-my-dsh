@@ -628,7 +628,7 @@ export async function createBrowserBackend(options = {}) {
     release,
     releaseTarget,
     verify,
-    async deliveries() { return deliveryStore.list(); },
+    async deliveries({ id } = {}) { return deliveryStore.list({ id }); },
     close() {
       if (closed) return Promise.resolve();
       closing = true;

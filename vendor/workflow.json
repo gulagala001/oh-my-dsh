@@ -12,22 +12,22 @@
   "files": {
     "CHANGELOG.md": "f8a93cb5b4b06b0c8bb7c34687f15fb75c369c32b9a9dbdd1cb6010ad84d17ec",
     "LICENSE": "5122e186494989a8d9a492cae953cfb88ac124239af0ab0ad8fb53eca1a1ccc5",
-    "README.md": "0f0a7506432fe935b7b797b32be45100720ea40a06a8b1cca52ec0c844487584",
-    "README_EN.md": "daaf5a627fa020329311363b78c2942f43516f8730ed7081aefa513bd760bc4d",
+    "README.md": "c39ee1ccee818b273f580ae1267e5d35eb1e549a66b3704cb2adf76d191388dc",
+    "README_EN.md": "cb8cbc4e3e8260843942a030461b18d382eb76a558ddc650bc02ec4f83478489",
     "THIRD_PARTY_NOTICES.md": "0b4119ef95ecac9269ca6b3d793cb4c10281b111a581140a8c07d795e3b91eda",
-    "cordis.patch.yml": "6f818b0977db06f8a4e745b15d44447d4c4632878a31a1639010cc0c639fbe6b",
+    "cordis.patch.yml": "29aeadbbf6b34b8685f677ff40ce926732772938b816e1377e11422e58b9c897",
     "docs/architecture.md": "315cca80c9bd7475073cb4d55df9d64e4500f1139e69f1aa1526d1ec0a0a1c6f",
     "docs/install.md": "da7acc7384091baa6795fa82ad4ca76dffa4d16538a2aa487e2d6d4f214dede2",
     "docs/install_EN.md": "aaead39f9f890190ba01d8ab41551db806076edb0d0b3d2bae94877ca5718d50",
     "docs/licenses/acorn.txt": "76a876cf886ff9be2a8b5e2e86514fed06223c8c9f0c1e9ee9606e93841e00b7",
     "docs/structure.json": "2d8094577aad5c343723bb5c682ae99e27f87818ac8723a7f61d4905e0eafcb4",
     "docs/workflow.md": "2d3f26fea48f2b7a3dbfbdb938852684a6b42cb2051a0e134c32c741ba83c6b1",
-    "lib/client.factory.mjs": "1f3efaae65d726db698d3289a2a509b1498f910d25b454f44742bd40f547146f",
-    "lib/client.js": "e639d39c0b82d7854b542e04ec372a778e4c2efbe6d89beaf54fd7b5470e2ad8",
+    "lib/client.factory.mjs": "2516b0e83352ba4f78c5bfa26a9e86ee2bb518a332ba92005e8e8fde3ef0e23f",
+    "lib/client.js": "fb3183dbfa00b3e3bc90d1acf7f0ced3a115d005b1c438cea7e7cfb81d568d06",
     "lib/host/dependencies.json": "25ea83168d08fc71be144079869f1f0bbf6ea5583c55418c159393d04195e095",
-    "lib/host/tool-workflow.factory.mjs": "ef929671bd30b7e7de08ff87dc1629ff259c9b7520b34fe6304844dbd1c0e205",
-    "lib/host/workflow-ptc.factory.mjs": "f4e5e95f361e642824b9e26512267789181138e3f540a3697ff65d34adfc0472",
-    "lib/host/workflow-spawn.factory.mjs": "4b10ac10f144997683b08a63084dbe6f3c3853492cb39773f3de2d09fe1c600d",
+    "lib/host/tool-workflow.factory.mjs": "4d301f7b919ec000eddb16e6f65958de6c521113b8b37077647982877a5f8e51",
+    "lib/host/workflow-ptc.factory.mjs": "2b10ab52b70ad93e289d6e7a2b85340b5632cb618cf1690e6d451448de0e866a",
+    "lib/host/workflow-spawn.factory.mjs": "e4b1b9b0ac222d27e33dce099a35293f9a67d47e203088a5025cfa848f6030f4",
     "package.json": "8d3166408f15c0974206e3b5dcfdfd5a30ae1f55e6ac7ecdb0cc4509cf514e6e",
     "scripts/build-client.mjs": "04f20a1f89daeba4e4f48203e3c2ceb734ebbbdcfa3b82a6cc1bd3070b418271",
     "scripts/build-host.mjs": "92e8273bdc867dbd18cf1acca7f856d7062233dbca7d1804c312fc57d5ca94cc",
@@ -43,17 +43,17 @@
     "scripts/host-factory-imports.mjs": "8c0ecdb862c234543746d33d122554681f61785a8f11fa78f808857888d1fc24",
     "scripts/prepack.mjs": "c45e3fc4bee8ab65e00452e0e5c197619da3aef9315d3ef7f9fd1470f46cf98b",
     "scripts/prepare-host-sdk.mjs": "af824bc4727e122cbd3930241777251b376b83148cce4270a52a7627eed503a8",
-    "scripts/sync-omd.mjs": "421f42e340256503514caaae6295109a24ff0c88f9aea50349a98da8dbe95b2c",
-    "src/budget.mjs": "90bd9b61ceb46faee667c9f7e70acab1170bd1f82a212d160f7e30ffead1a06b",
-    "src/client/anchored-position.mjs": "2b5f159d45fb5c217a11825a2a460a395d67e1fbb9d78c397feb3839aa8e6732",
+    "scripts/sync-omd.mjs": "b2c52eb77965071b99e9d75d37a43720bf67e724669fe996db4109245b3f2323",
+    "src/budget.mjs": "ef2ab223b3c51445e813aecacfe4fe90a11823a65f59e21aead5f560675a0b13",
+    "src/client/anchored-position.mjs": "0a65b835eb64d04009f496339e0014cf6da6054eb9f7e2ba311d46642e95759d",
     "src/client/index.jsx": "98bd28bdb8026779aa69a9276504149e965928e5d9956be87336cd48c59aef92",
-    "src/client/slot-decoration.mjs": "ae89a29a99e861b01823d32205c83c51458efde9388fc5ec597d0ec218b3375c",
+    "src/client/slot-decoration.mjs": "4f5f5df46b900a21b3a9cfa6a9e07d0d1db998ae1fc759b5927e56b1aa4d053d",
     "src/client/workflow-header.css": "a699c07e4cfdbd64c480a8decf525cd94d9d04e29fc2df17554994634d81897e",
     "src/client/workflow-header.jsx": "b213febff41a0c26b5f170c6c4fe7a30c2b9b6eb7b190b4fe12416fcb55f4a5d",
     "src/client/workflow-header.mjs": "43cf77ddfdb2604923ab4ea82714ad9e8e4f5d45bca521ec9825a71f45bfb770",
     "src/client/workflow-status.jsx": "25b0f8dd864aee7811dbd9999d93ddd49b0f7c8a6a6816bfea18acd5d877334a",
     "src/client/workflow-status.mjs": "ab798108ae0934ef41cdeb819492a5a989dcc16d3bf82c51cdcb63ce748c0bd9",
-    "src/component-lease.mjs": "1ccf50c63f18923300efab6c9d795ef2d306f8373aa6d34efaa5f2f2c1c1c756",
+    "src/component-lease.mjs": "820b4508c8e0768c12d40a3eb6d19502a6aa0c8de28daf58c68ebfabff1f99a7",
     "src/engine.mjs": "44960a22993cde105e28810714b6d2d239ec19acc0ff8f8c1c34f889fc8fdb15",
     "src/host-component.mjs": "30fd76fb634166eef19b99bc0047460a6ea843e47dd317abf2cf8693c73a70f9",
     "src/index.mjs": "ceaf3636773784b20d9d50df309f4d316e8792f67604ecf99b86096188ed91f3",
@@ -113,5 +113,32 @@
     "vendor/dsh/workflow/src/index.ts": "0f1f90b03be0061955df9c0820442663f59ce6dcc92d752d337368ada89e13bd",
     "vendor/dsh/workflow/src/runtime-types.ts": "9bb5b2b01946ac9fc60a20f99a03f8e2bfcbc47f8a6142b8e9d0a6305e157448",
     "vendor/dsh/workflow/src/types.ts": "1cf0e60951cdad1a5fc2907cddd0c37d1f195e534e12ac93d7379289f4230706"
-  }
+  },
+  "factories": {
+    "tool-workflow.factory.mjs": "ef929671bd30b7e7de08ff87dc1629ff259c9b7520b34fe6304844dbd1c0e205",
+    "workflow-ptc.factory.mjs": "f4e5e95f361e642824b9e26512267789181138e3f540a3697ff65d34adfc0472",
+    "workflow-spawn.factory.mjs": "4b10ac10f144997683b08a63084dbe6f3c3853492cb39773f3de2d09fe1c600d"
+  },
+  "adaptations": [
+    {
+      "file": "src/budget.mjs",
+      "baseSha256": "90bd9b61ceb46faee667c9f7e70acab1170bd1f82a212d160f7e30ffead1a06b",
+      "reason": "Parse decimal targets exactly and avoid cloning or decoding already settled usage."
+    },
+    {
+      "file": "src/component-lease.mjs",
+      "baseSha256": "1ccf50c63f18923300efab6c9d795ef2d306f8373aa6d34efaa5f2f2c1c1c756",
+      "reason": "Ignore retired owners and stale releases before changing the shared runtime revision."
+    },
+    {
+      "file": "src/client/anchored-position.mjs",
+      "baseSha256": "2b5f159d45fb5c217a11825a2a460a395d67e1fbb9d78c397feb3839aa8e6732",
+      "reason": "Constrain overlays to the visible viewport and batch layout reads by frame."
+    },
+    {
+      "file": "scripts/sync-omd.mjs",
+      "baseSha256": "421f42e340256503514caaae6295109a24ff0c88f9aea50349a98da8dbe95b2c",
+      "reason": "Check the actual SDK and workflow snapshot before syncing a multi-host distribution."
+    }
+  ]
 }

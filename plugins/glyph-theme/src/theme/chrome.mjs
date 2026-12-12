@@ -32,8 +32,10 @@ export function createCharacterChrome() {
         const canvas=document.createElement('canvas');
         canvas.className='omd-glyph-chrome';canvas.setAttribute('aria-hidden','true');
         canvas.inert=true;
+        const g = canvas.getContext('2d');
+        if (!g) { layers.delete(el); wanted.delete(el); continue; }
         host.appendChild(canvas);
-        layer={canvas,g:canvas.getContext('2d')};layers.set(el,layer);
+        layer={canvas,g};layers.set(el,layer);
       }
       if(el.hasAttribute('data-composer-card')&&!layer.caption?.isConnected) {
         const caption=document.createElement('span');caption.className='omd-glyph-caption';caption.setAttribute('aria-hidden','true');

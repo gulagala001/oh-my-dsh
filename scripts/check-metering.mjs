@@ -41,7 +41,9 @@ for(const [file,hash] of Object.entries(native.files))if(createHash('sha256').up
 const workflow=JSON.parse(await readFile(root+'vendor/workflow.json'));
 for(const file of ['src/budget.mjs'])if(createHash('sha256').update(await readFile(root+'vendor/workflow/'+file)).digest('hex')!==workflow.files[file])failures.push('Workflow snapshot changed outside its source sync: '+file);
 const patch=await readFile(root+'cordis.patch.yml','utf8');
-for(const name of ['token-meter','compaction-basic'])if(!patch.includes(`- id: ${name}\n  disabled: true`))failures.push('parallel native metering/compaction owner: '+name);
+for (const name of ['token-meter', 'compaction-basic']) {
+  if (patch.includes(`- id: ${name}\n`) || patch.includes(`- id: omd-${name}\n`)) failures.push('Native metering and compaction must remain host-owned: ' + name);
+}
 if(!meteringViolations('const estimatedTokens=Math.ceil(text.length/4);','src/example.mjs').length)failures.push('estimator ownership rule failed its counterexample');
 if(!meteringViolations('const total=usage.inputTokens+usage.outputTokens;','src/example.mjs').length)failures.push('receipt ownership rule failed its counterexample');
 try { const built=await readFile(root+'lib/host/metering-version.mjs','utf8'); if(!built.includes(String(await meteringVersion())))failures.push('metering build is stale; run node scripts/build-metering.mjs'); } catch(error){if(error.code!=='ENOENT')throw error;}

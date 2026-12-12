@@ -2,6 +2,8 @@
 
 <h1 align="center">OpenCU</h1>
 
+> **The local development build targets DSH 0.3.0 Alpha 1.** Enable DSH Computer Use before enabling OpenCU. DSH owns desktop access and permissions. OMD already includes the browser enhancement. The release links and requirements below describe the previous public build.
+
 <p align="center"><strong>Let the AI operate your browser and desktop apps while you watch and step in whenever you like.</strong><br>A DeepSeek Harness plugin</p>
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
@@ -51,7 +53,7 @@ The AI returns what is actually on the page, and the conversation shows the page
 The AI operates real browsers and desktop apps the same way it calls any other tool. Pages, each action and a live view stay in the conversation. You can watch, or mark a spot on the view to show it what to change.
 
 - **Browsers**: find tabs, read content, navigate, fill in forms, pick files to upload, download.
-- **Desktop apps**: view and operate app windows through the system accessibility interfaces. What works depends on the system and the app.
+- **Desktop apps** DSH manages native actions and permissions.
 - **Annotations**: mark up web pages, images and text, with position and context kept. Saving an annotation and sending it to the AI are separate steps, so you decide when to send.
 
 <a id="background-operation"></a>
@@ -68,13 +70,11 @@ If you change a page yourself, the AI looks again before continuing. When a task
 | --- | --- |
 | Chrome or Edge extension | Your own browser and sign-ins. Install the extension and allow the connection once; it reconnects automatically after that |
 | Managed Chromium | A separate, clean browser that never touches your profile. If browser files are missing, set them up from Settings in one click |
-| DSH built-in browser | Pages show right in the DSH sidebar. Needs a DSH desktop build with the matching adaptation; see [development](DEVELOPMENT.md) |
+| DSH built-in browser | Available in supported DSH desktop windows |
 
 ## Supported systems
 
-- macOS: uses Accessibility, which you grant in System Settings.
-- Windows: uses UI Automation, on Windows 10 1703 or later.
-- Linux: uses AT-SPI and X11; Hyprland and Wayland work in part.
+DSH handles desktop actions and permissions. The bundled OpenCU adds managed browsing, Chrome and Edge connections, annotations and downloads.
 
 What can be operated depends on system permissions and how much the target app supports. When you open DSH Web in a browser, the AI controls the machine running DSH, not the computer in front of you.
 

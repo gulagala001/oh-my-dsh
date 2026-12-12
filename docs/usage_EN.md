@@ -149,7 +149,7 @@ The first query waits for the index. If preparation fails, **Code understanding*
 
 ## Computer and browser
 
-OpenCU is built in. The AI can open and read web pages, fill in forms and operate desktop apps in the background. Use the sidebar browser in the stock DSH desktop app, a separate managed browser or the Chrome or Edge extension. The extension asks you to allow the first connection. The task continues when you close the preview. To end it, click the stop button. See [computer and browser](computer-use.md).
+Enable DSH **Computer Use** under **Plugins → More**, then turn on the browser enhancement in **Settings → Oh My DSH → Features**. DSH manages desktop actions. OMD adds browsing, annotations and downloads. Turning off the enhancement leaves native desktop control available. Turning off DSH Computer Use suspends the enhancement and retains the preference. [Browser guide](computer-use.md)
 
 ## Extensions and third-party features
 

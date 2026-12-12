@@ -1,3 +1,4 @@
+import { textBoundary } from '../text-boundary.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename, readdir, unlink, open, link } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,23 +12,27 @@ const MAX_META_CACHE = 256;
 const message = event => event.type === 'tool/result' ? event.data?.message : event.type === 'tool/ptc-dispatch'
   ? { id: 'ptc:' + event.data?.subCallId, toolCallId: event.data?.subCallId, content: event.data?.content, isError: event.data?.isError } : null;
 const validId = id => typeof id === 'string' && id.length > 0 && id.length <= 512;
-const termsOf = text => [...new Set((text.toLowerCase().match(/[a-z0-9_./:@-]+|[\p{Script=Han}]/gu) || []).filter(Boolean))];
+const foldAscii = text => text.replace(/[A-Z][\x00-\x7f]*/g, value => value.toLowerCase());
+const termsOf = text => [...new Set((foldAscii(text).match(/[a-z0-9_./:@-]+|[\p{Script=Han}]/gu) || []).filter(Boolean))];
 function indexTerms(text) {
   const terms = termsOf(text.slice(0, 2 * 1024 * 1024));
   return { terms: terms.filter(t => t.length <= 128).slice(0, 8192), indexComplete: text.length <= 2 * 1024 * 1024 && terms.length <= 8192 && terms.every(t => t.length <= 128) };
 }
 const token = value => Buffer.from(JSON.stringify(value)).toString('base64url');
-function literalIndex(text, query, from = 0) {
-  const matcher = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
-  matcher.lastIndex = from; return matcher.exec(text)?.index ?? -1;
+function lineAt(text, offset) {
+  let line = 1;
+  for (let i = 0; i < offset; i++) if (text.charCodeAt(i) === 10) line++;
+  return line;
 }
 function cursor(value) {
-  if (!value) return null;
-  if (typeof value !== 'string' || value.length > 2048 || !/^[\w-]+$/.test(value)) throw Error('原文游标无效');
-  try { return JSON.parse(Buffer.from(value, 'base64url')); } catch { throw Error('原文游标无效'); }
-}
-function boundary(text, offset) {
-  return offset > 0 && /[\uDC00-\uDFFF]/.test(text[offset] || '') && /[\uD800-\uDBFF]/.test(text[offset - 1]) ? offset - 1 : offset;
+  if (value === undefined) return null;
+  if (typeof value === 'string' && value.length <= 2048 && /^[\w-]+$/.test(value)) {
+    try {
+      const decoded = JSON.parse(Buffer.from(value, 'base64url'));
+      if (decoded && typeof decoded === 'object' && !Array.isArray(decoded) && token(decoded) === value) return decoded;
+    } catch { /* Reject malformed tokens, including noncanonical base64url. */ }
+  }
+  throw Error('原文游标无效');
 }
 function integer(value, fallback, min, max, name) {
   value ??= fallback;
@@ -225,23 +230,27 @@ export class EvidenceStore {
   }
   async read(session, args, ancestors = [], signal) {
     signal?.throwIfAborted();
-    const index = accessIndex(session);
-    let record = await this.meta(args.rawRef);
-    if (!record.committed) { await this.list(session, ancestors, signal, index); record = await this.meta(args.rawRef); }
-    if (!this.access(record, session, ancestors, index)) throw Error('当前会话无权读取此原文；跨会话需显式选择可读取的来源会话');
-    const text = await this.text(record, signal), maxChars = integer(args.maxChars, 12000, 256, 48000, 'maxChars');
+    const maxChars = integer(args.maxChars, 12000, 256, 48000, 'maxChars');
     const mode = args.mode ?? 'head';
     if (!['head', 'tail', 'range', 'query'].includes(mode)) throw Error('原文 mode 只支持 head、tail、range、query');
     const query = args.query ?? '';
     if (typeof query !== 'string' || query.length > 512) throw Error('query 不能超过 512 字符');
     const startLine = integer(args.startLine, 1, 1, Number.MAX_SAFE_INTEGER, 'startLine');
     const maxLines = integer(args.maxLines, 160, 1, 2000, 'maxLines');
-    const signature = hash([record.ref, record.sourceHash, mode, query, startLine, maxLines, maxChars]);
+    if (mode === 'query' && !query.trim()) throw Error('query 模式需要非空查询');
     const next = cursor(args.cursor);
-    if (next && (next.v !== 1 || next.signature !== signature || !Number.isSafeInteger(next.offset) || next.offset < 0 || next.offset > text.length)) throw Error('游标不属于此次原文读取');
+    let record = await this.meta(args.rawRef);
+    const index = accessIndex(session);
+    if (!record.committed) { await this.list(session, ancestors, signal, index); record = await this.meta(args.rawRef); }
+    if (!this.access(record, session, ancestors, index)) throw Error('当前会话无权读取此原文；跨会话需显式选择可读取的来源会话');
+    const signature = hash([record.ref, record.sourceHash, mode, query, startLine, maxLines, maxChars]);
+    if (next && (next.v !== 1 || next.signature !== signature || !Number.isSafeInteger(next.offset) || next.offset < 0)) throw Error('游标不属于此次原文读取');
+    const text = await this.text(record, signal);
+    if (next && (next.offset > text.length || textBoundary(text, next.offset) !== next.offset)) throw Error('游标不属于此次原文读取');
     let start = next?.offset ?? 0;
     if (!next && mode === 'tail') {
-      start = boundary(text, Math.max(0, text.length - maxChars));
+      const rawStart = Math.max(0, text.length - maxChars);
+      start = textBoundary(text, rawStart, 1);
       let remaining = maxLines;
       for (let at = text.length - (text.endsWith('\n') ? 2 : 1); at >= start; at--) if (text[at] === '\n' && --remaining === 0) { start = at + 1; break; }
     }
@@ -249,25 +258,33 @@ export class EvidenceStore {
       for (let line = 1; line < startLine && start < text.length; line++) { const p = text.indexOf('\n', start); start = p < 0 ? text.length : p + 1; }
     }
     if (mode === 'query') {
-      if (!query.trim()) throw Error('query 模式需要非空查询');
-      const found = literalIndex(text, query, start);
+      // ASCII folding is length preserving. Reserve room for the entire match
+      // before adding context, including all lines touched by a multiline query.
+      const found = foldAscii(text).indexOf(foldAscii(query), start);
       if (found < 0) return { rawRef: record.ref, sourceHash: record.sourceHash, rawComplete: record.complete, text: '', matched: false, hasMore: false };
-      start = next ? found : Math.max(0, found - 240);
+      const before = Math.min(240, Math.max(0, maxChars - query.length));
+      start = next ? found : textBoundary(text, Math.max(0, found - before), 1);
+      let extraLines = maxLines - lineAt(query, query.length - 1);
+      for (let at = found - 1; at >= start; at--) {
+        if (text[at] === '\n' && extraLines-- <= 0) { start = at + 1; break; }
+      }
     }
     let end = Math.min(text.length, start + maxChars), lines = 0;
     for (let at = start; at < end; at++) if (text[at] === '\n' && ++lines >= maxLines) { end = at + 1; break; }
-    end = boundary(text, end);
+    end = textBoundary(text, end);
     const hasMore = end < text.length;
     return { rawRef: record.ref, sourceHash: record.sourceHash, rawComplete: record.complete, tool: record.tool,
-      startLine: text.slice(0, start).split('\n').length, startCharacter: start, endCharacter: end,
+      startLine: lineAt(text, start), startCharacter: start, endCharacter: end,
       totalCharacters: text.length, text: text.slice(start, end), hasMore,
       ...(hasMore ? { nextCursor: token({ v: 1, signature, offset: end }) } : {}) };
   }
   async search(session, args, ancestors = [], signal) {
     if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 512) throw Error('原文搜索需要 1–512 字符的 query');
-    const query = args.query.toLowerCase(), terms = termsOf(query), limit = integer(args.limit, 5, 1, 20, 'limit');
+    const query = foldAscii(args.query), terms = termsOf(query), limit = integer(args.limit, 5, 1, 20, 'limit');
+    const next = cursor(args.cursor);
     const records = await this.list(session, ancestors, signal);
-    const revision = hash(records.map(r => [r.ref, r.sourceHash]));
+    const identities = records.map(r => [r.ref, r.sourceHash]);
+    const revision = hash(identities);
     if (this.index?.revision !== revision) {
       const words = new Map(), incomplete = new Set();
       for (const record of records) {
@@ -282,25 +299,28 @@ export class EvidenceStore {
       for (const [word, refs] of this.index.words) if (word.includes(term)) for (const ref of refs) matching.add(ref);
       candidates = candidates ? new Set([...candidates].filter(ref => matching.has(ref))) : matching;
     }
-    const signature = hash([session.id, query, limit, records.map(r => [r.ref, r.sourceHash])]);
-    const next = cursor(args.cursor);
-    if (next && (next.v !== 1 || next.signature !== signature || !Number.isSafeInteger(next.offset) || next.offset < 0)) throw Error('搜索游标已失效，请重新搜索');
-    const hits = [];
+    const signature = hash([session.id, query, limit, identities]);
+    if (next && (next.v !== 1 || next.signature !== signature || !Number.isSafeInteger(next.offset) || next.offset < 0 || next.offset > records.length)) throw Error('搜索游标已失效，请重新搜索');
+    const offset = next?.offset ?? 0, results = [];
+    let matchedRecords = 0;
     for (const record of records) {
       signal?.throwIfAborted();
       if (candidates && !candidates.has(record.ref)) continue;
-      if (record.indexComplete && terms.length && !terms.every(t => record.terms.some(word => word.includes(t)))) continue;
-      const text = await this.text(record, signal), folded = text.toLowerCase();
-      const at = literalIndex(text, args.query);
+      const text = await this.text(record, signal), folded = foldAscii(text);
+      const at = folded.indexOf(query);
       if (at < 0 && (!terms.length || !terms.every(t => folded.includes(t)))) continue;
-      const p = at >= 0 ? at : Math.max(0, literalIndex(text, terms[0]));
-      hits.push({ rawRef: record.ref, tool: record.tool, sourceHash: record.sourceHash, rawComplete: record.complete,
-        startLine: text.slice(0, p).split('\n').length, snippet: text.slice(Math.max(0, p - 120), p + 480) });
+      if (matchedRecords++ >= offset && results.length < limit) {
+        const p = at >= 0 ? at : folded.indexOf(terms[0]);
+        const start = textBoundary(text, Math.max(0, p - 120), 1);
+        const end = textBoundary(text, Math.min(text.length, p + 480));
+        results.push({ rawRef: record.ref, tool: record.tool, sourceHash: record.sourceHash, rawComplete: record.complete,
+          startLine: lineAt(text, p), snippet: text.slice(start, end) });
+      }
       await yieldImmediate();
     }
-    const offset = next?.offset ?? 0, results = hits.slice(offset, offset + limit);
-    return { query: args.query, searchedRecords: records.length, matchedRecords: hits.length, results,
-      ...(offset + limit < hits.length ? { nextCursor: token({ v: 1, signature, offset: offset + limit }) } : {}) };
+    signal?.throwIfAborted();
+    return { query: args.query, searchedRecords: records.length, matchedRecords, results,
+      ...(offset + limit < matchedRecords ? { nextCursor: token({ v: 1, signature, offset: offset + limit }) } : {}) };
   }
   async export(session, ancestors = [], signal, rawRef) {
     const records = (await this.list(session, ancestors, signal)).filter(r => !rawRef || r.ref === rawRef), objects = {};

@@ -31,7 +31,10 @@ export function liveHostTokens() {
 }
 export function tokenCss(skin, scope = `html.omd[data-omd-skin="${skin.id}"]`) {
   const defaults = { 'button-bg': 'var(--omd-accent)', 'button-fg': 'var(--omd-on-accent)', 'button-hover': 'color-mix(in srgb, var(--omd-button-bg) 90%, var(--omd-text))' };
-  return ['common', 'light', 'dark'].map(mode => `${scope}${mode === 'common' ? '' : `[data-appearance="${mode}"]`}{${Object.entries(mode === 'common' ? { ...defaults, ...skin.tokens.common } : skin.tokens[mode]).map(([key, value]) => `--omd-${key}:${value}`).join(';')}}`).join('\n');
+  // Host color properties are published on body. An inherited palette
+  // must resolve its references there, after the root chooses the mode.
+  const target = skin.inheritsHost ? ' body' : '';
+  return ['common', 'light', 'dark'].map(mode => `${scope}${mode === 'common' ? '' : `[data-appearance="${mode}"]`}${target}{${Object.entries(mode === 'common' ? { ...defaults, ...skin.tokens.common } : skin.tokens[mode]).map(([key, value]) => `--omd-${key}:${value}`).join(';')}}`).join('\n');
 }
 
 // Partial overrides use mode-scoped CSS so the other mode retains its own host

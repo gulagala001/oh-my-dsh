@@ -151,7 +151,7 @@ Glyph、DSH 原生、Codex Desktop、iOS Liquid Glass、Claude Desktop、Claude 
 
 ## 电脑与浏览器
 
-内置 OpenCU，AI 可以在后台打开网页、读页面、填表，也能操作桌面应用。浏览器可以用原版 DSH 桌面版的侧栏、独立浏览器或 Chrome／Edge 扩展。扩展首次连接需要你允许。关闭预览后任务会继续运行，要结束任务请点停止按钮。见[电脑与浏览器](computer-use.md)。
+先在 **插件 → 更多** 开启 DSH 的 **自动电脑操作**，再到 **设置 → Oh My DSH → 功能** 开启 **OMD 电脑操作增强**。 桌面权限由 DSH 管理，OMD 提供浏览器、批注和下载。 单独关闭 OMD 增强，原生操作仍可用。关闭原生功能，浏览器增强随之停用并保留开关状态。 [电脑与浏览器](computer-use.md)
 
 <a id="可选需求理解组件"></a>
 

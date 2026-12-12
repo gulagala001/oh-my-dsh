@@ -10,6 +10,6 @@ const ownership = Symbol.for('dsh.extensions.backend');
 const component = { name: 'dsh-extensions-service', inject, apply(scope) { new Extensions(scope); } };
 
 export function apply(ctx) {
-  ctx.root[Context.isolate].dshExtensions ??= Symbol('dshExtensions');
+  (ctx[Symbol.for('cordis.root')] ?? ctx.root)[Context.isolate].dshExtensions ??= Symbol('dshExtensions');
   return leaseComponent(ctx, ownership, ctx[Context.isolate].dshExtensions, component);
 }

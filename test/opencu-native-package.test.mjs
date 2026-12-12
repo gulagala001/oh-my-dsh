@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { unpackReport } from '../scripts/npm-pack.mjs';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -7,6 +8,7 @@ import {chmod, copyFile, cp, mkdir, mkdtemp, readFile, rm, stat, writeFile} from
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {checkMacHelperDistribution} from '../vendor/opencu/src/native/macos-identity.mjs';
+import { checkOpenCUInventory } from '../scripts/vendor-inputs.mjs';
 import {nativePackageModes} from '../scripts/native-package-modes.mjs';
 
 const exec = promisify(execFile);
@@ -22,7 +24,7 @@ test('native helper stays executable through npm packing and both OpenCU sync in
     const host = join(directory, 'omd'), source = join(directory, 'opencu');
     const bundled = join(host, 'vendor/opencu');
     await mkdir(join(host, 'scripts'), {recursive: true});
-    for (const name of ['sync-opencu.mjs', 'native-package-modes.mjs', 'check-opencu-native.mjs']) {
+    for (const name of ['sync-opencu.mjs', 'npm-pack.mjs', 'vendor-inputs.mjs', 'native-package-modes.mjs', 'check-opencu-native.mjs']) {
       await copyFile(join(root, 'scripts', name), join(host, 'scripts', name));
     }
     // This fixture isolates package bytes and modes; catalog generation is
@@ -43,13 +45,19 @@ test('native helper stays executable through npm packing and both OpenCU sync in
     await cp(join(root, 'vendor/opencu', `native/bin/darwin-${process.arch}/OpenCU Helper.app`), join(source, `native/bin/darwin-${process.arch}/OpenCU Helper.app`), {recursive: true});
     await chmod(join(source, command), 0o644);
     const manifest = JSON.parse(await readFile(join(root, 'vendor/opencu/package.json'), 'utf8'));
-    await writeFile(join(source, 'package.json'), JSON.stringify({name: manifest.name, version: manifest.version, files: ['src', 'lib', 'native', 'extension'], exports: {'./integration': './src/dsh/index.mjs'}, peerDependencies: manifest.peerDependencies, opencu: manifest.opencu}));
+    await writeFile(join(source, 'package.json'), JSON.stringify({name: manifest.name, version: manifest.version, files: ['src', 'lib', 'native', 'extension', 'host'], exports: {'./integration': './src/dsh/index.mjs'}, peerDependencies: manifest.peerDependencies, opencu: manifest.opencu}));
     await mkdir(join(source, 'lib'));
+    const inventory = JSON.parse(await readFile(join(root, 'vendor/opencu.json'), 'utf8'));
+    for (const name of checkOpenCUInventory(inventory.files).keys()) {
+      const dest = join(source, name);
+      await mkdir(join(dest, '..'), { recursive: true });
+      await copyFile(join(root, 'vendor/opencu', name), dest);
+    }
     await writeFile(join(source, 'lib/client.js'), 'window.__ModuleLoader__.load({id:"opencu",factory:(require)=>{var module={exports:{}};var exports=module.exports;return module.exports;}});\n');
     await copyFile(join(root, 'package.json'), join(host, 'package.json'));
     const npm = process.env.OMD_NPM_ENTRY;
     const packed = await exec(npm ? process.execPath : 'npm', [...(npm ? [npm] : []), 'pack', '--json', '--ignore-scripts', '--pack-destination', directory], {cwd: source, maxBuffer: 8 * 1024 * 1024});
-    const archive = join(directory, JSON.parse(packed.stdout)[0].filename);
+    const archive = join(directory, unpackReport(packed.stdout).filename);
     const originalArchive = await hash(archive), originalBinary = await hash(join(source, command));
     const unpacked = join(directory, 'unpacked');
     await mkdir(unpacked);

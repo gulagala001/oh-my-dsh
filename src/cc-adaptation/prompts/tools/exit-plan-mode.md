@@ -1,5 +1,1 @@
-Use only in plan mode when the plan is ready for the user's review.
-
-Pass the COMPLETE plan as Markdown in `plan`, starting with a `#` title. This tool takes the plan text directly; do not write an external plan file or omit the content.
-
-The user may approve implementation or return feedback to keep planning. Start implementation only after the tool reports `approved: true`, in a later step. A successful call with `approved: false` does not approve implementation; remain in plan mode. If review is rejected, incorporate the feedback and present the revised plan. If review is unavailable or aborted, remain in plan mode.
+In plan mode submit the complete plan in `plan` as Markdown starting with a `#` title. Include the text directly. Implement in a later step only after `approved: true`. On `approved: false`, incorporate feedback and present a revised plan. Stay in plan mode when review is unavailable or aborted.

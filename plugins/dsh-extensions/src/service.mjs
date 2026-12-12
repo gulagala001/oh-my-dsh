@@ -1,3 +1,5 @@
+import { ownerRejection } from './owner-request.mjs';
+import manifest from '../package.json' with { type: 'json' };
 import { requireRevision } from './edit-revision.mjs';
 import { Service } from '@deepseek-ai/cordis';
 import { ExtensionError, errorText, fail, homes } from './common.mjs';
@@ -7,7 +9,7 @@ import { Instructions, MAX_INSTRUCTION_BYTES } from './instructions.mjs';
 import { Commands } from './commands.mjs';
 import { Hooks } from './hooks.mjs';
 
-export const VERSION = '0.1.1-dsh.0.2.1-rc.2';
+export const VERSION = manifest.version;
 export const API = '/dsh-extensions/api';
 const MAX_BODY = 1024 * 1024 + 65536;
 
@@ -38,7 +40,7 @@ export class Extensions extends Service {
       void this.mcp.start().catch(error => ctx.logger?.warn?.(`dsh-extensions: MCP: ${errorText(error)}`));
       return () => { this.enabled = false; };
     });
-    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: API, handler: (req, res) => this.handle(req, res) }));
+    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: API, handler: (req, res, peer) => this.handle(req, res, peer) }));
   }
   scopes() {
     const registry = this.ctx.get('workspaceRegistry');
@@ -52,8 +54,8 @@ export class Extensions extends Service {
     if (!found) fail('unknown-scope', 'This workspace is no longer available', {}, 404);
     return { id: found.id, title: found.title, cwd: found.path };
   }
-  async handle(req, res) {
-    const denied = this.ctx.connection.requestRejection(req);
+  async handle(req, res, peer) {
+    const denied = ownerRejection(this.ctx.connection, req, peer);
     if (denied !== undefined) { res.writeHead(denied); res.end(); return; }
     const url = new URL(req.url, 'http://localhost');
     const route = url.pathname.slice(API.length) || '/';

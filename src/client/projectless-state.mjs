@@ -1,3 +1,5 @@
+import { clientId } from './client-id.mjs';
+import { api } from './api.mjs';
 const PREFERENCES_KEY = 'omd.draft-preferences.v1';
 const validModel = value => value && typeof value.provider === 'string' && value.provider
   && typeof value.model === 'string' && value.model;
@@ -6,14 +8,7 @@ const modelKey = value => JSON.stringify([value.provider, value.model]);
 const validSubmode = value => ['workflow', 'team', 'free'].includes(value);
 const hasDraft = state => state.draft !== '' || state.attachmentIds.length > 0;
 
-export async function modelModeApi(sessionId, body, signal) {
-  const response = await fetch(`oh-my-dsh/api/model-mode?session=${encodeURIComponent(sessionId)}`, {
-    signal, ...(body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
-  });
-  const value = await response.json();
-  if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
-  return value;
-}
+export const modelModeApi = (sessionId, body, signal) => api('/model-mode?session=' + encodeURIComponent(sessionId), body, signal);
 
 export function initializeDraft(conversation, binding, options) {
   if (conversation.input.requestDraftInitialization) return conversation.input.requestDraftInitialization(binding, options);
@@ -27,14 +22,7 @@ export function initializeDraft(conversation, binding, options) {
 
 const checked = result => { if (!result.ok) throw Error(result.error?.message || '会话设置未保存'); return result.value; };
 
-export async function projectlessApi(path = '', body, signal) {
-  const response = await fetch('oh-my-dsh/api/projectless-workspace' + path, {
-    signal, ...(body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
-  });
-  const value = await response.json();
-  if (!response.ok) throw Error(value.error || `HTTP ${response.status}`);
-  return value;
-}
+export const projectlessApi = (path = '', body, signal) => api('/projectless-workspace' + path, body, signal);
 
 // A projectless chat owns its final directory and native Session before the
 // composer is shown. Submission, attachments and every plugin's session state
@@ -295,7 +283,7 @@ export class ProjectlessDrafts {
             // Reserve one identity before any I/O. A cancelled or failed creation
             // retries the same directory and Session, without exposing a carrier.
             let reserved = this.preferences().global?.pendingDraft;
-            if (typeof reserved !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(reserved)) reserved = crypto.randomUUID();
+            if (typeof reserved !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(reserved)) reserved = clientId();
             this.remember(scope, { pendingDraft: reserved });
             const workspace = await this.request('', { requestId: reserved }, signal);
             signal.throwIfAborted();

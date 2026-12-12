@@ -17,9 +17,9 @@ export function splitArguments(raw) {
 }
 /** `$ARGUMENTS` takes the whole input and `$1`…`$9` its words; unused input is appended. */
 export function expandTemplate(body, raw = '') {
-  const args = raw.trim(), words = splitArguments(args);
-  let used = false;
-  const text = body.replace(/\$ARGUMENTS\b|\$([1-9])/g, (_, index) => { used = true; return index ? words[index - 1] ?? '' : args; }).trim();
+  const args = raw.trim();
+  let used = false, words;
+  const text = body.replace(/\$ARGUMENTS\b|\$([1-9])/g, (_, index) => { used = true; return index ? (words ??= splitArguments(args))[index - 1] ?? '' : args; }).trim();
   return !used && args ? `${text}\n\nARGUMENTS: ${args}` : text;
 }
 
@@ -178,10 +178,14 @@ export class Commands {
     const root = scope.cwd ? await findProjectRoot(scope.cwd) : null;
     const project = root ? await this.updateProject(owner, root) : [];
     const builtin = this.builtin(owner, this.views(owner, root)), taken = new Set(builtin.map(row => row.name));
+    const errors = new Map();
+    if (project.length) for (const entry of owner.agents.values()) if (entry.root === root) {
+      for (const [name, row] of entry.commands) if (row.error && !errors.has(name)) errors.set(name, row.error);
+    }
     const describe = command => ({ name: command.name, revision: command.revision, description: command.description, argumentHint: command.argumentHint, path: command.path, location: command.location,
       error: command.error ?? null, conflict: taken.has(command.name) });
     return { user: [...owner.user.values()].map(entry => ({ ...describe(entry.command), error: entry.error ?? null })),
-      project: project.map(command => ({ ...describe(command), error: command.error ?? [...owner.agents.values()].filter(entry => entry.root === root).map(entry => entry.commands.get(command.name)?.error).find(Boolean) ?? null })),
+      project: project.map(command => ({ ...describe(command), error: command.error ?? errors.get(command.name) ?? null })),
       builtin, dirs: { user: tilde(this.userDir), project: tilde(root ? join(root, '.dsh/commands') : null) } };
   }); }
   async locate(scope, location) {

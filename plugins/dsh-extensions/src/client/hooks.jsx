@@ -9,7 +9,7 @@ const time = ms => new Date(ms).toLocaleTimeString();
 export function HooksPage() {
   const t = useT(), action = useAction();
   const [editor, setEditor] = useState(null), [removing, setRemoving] = useState(null), [risk, setRisk] = useState(false), [acknowledged, setAcknowledged] = useState(false);
-  const list = useResource(() => api('/hooks'), []);
+  const list = useResource('/hooks');
   const data = list.data, hooks = data?.hooks ?? [];
   const write = async (input, success) => {
     const done = await action.run(() => api('/hooks', input), success);

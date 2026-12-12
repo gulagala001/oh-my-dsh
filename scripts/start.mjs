@@ -4,6 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+// Only source checkouts include the classic client. Published and offline
+// packages already contain their complete, host-specific asset sets.
+if (existsSync(join(root, 'vendor/opencu/lib/client.js'))) (await import('./vendor-inputs.mjs')).prepareVendorInputs(root);
 const dshHome = resolve(process.env.DSH_HOME || join(root, 'data', 'dsh'));
 const profile = 'oh-my-dsh';
 const env = { ...process.env, DSH_HOME: dshHome };

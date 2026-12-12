@@ -1,4 +1,4 @@
-/* iOS Liquid Glass, designed independently for the DSH 0.1.7-alpha.1 shell.
+/* iOS Liquid Glass keeps native drawers and an inset sidebar on larger screens.
    Only installed while this layout is selected. No DOM moves or duplicate controls. */
 html.omd[data-omd-layout="ios-liquid"] body { -webkit-font-smoothing: antialiased; }
 html.omd[data-omd-layout="ios-liquid"] .pI_x6G_frame {
@@ -65,8 +65,19 @@ html.omd[data-omd-layout="ios-liquid"] .wSkVaW_tabs {
 html.omd[data-omd-layout="ios-liquid"] .wSkVaW_tab { padding: 5px 21px; font-weight: 550; font-size: 12px; min-height: 30px; }
 html.omd[data-omd-layout="ios-liquid"] .wSkVaW_tabActive { color: var(--omd-accent); }
 html.omd[data-omd-layout="ios-liquid"] .wSkVaW_scrollBody { scrollbar-gutter: stable; }
-html.omd[data-omd-layout="ios-liquid"] .EvIC1a_column { padding-top: 16px; padding-bottom: 24px; }
-html.omd[data-omd-layout="ios-liquid"] .Sixlwa_bubble { padding: 12px 18px; border-bottom-right-radius: 8px; }
+html.omd[data-omd-layout="ios-liquid"] .EvIC1a_column {
+  --omd-prose-offset: 1px; --omd-prose-leading: 1.62;
+  --omd-h2: 1.42em; --omd-heading-weight: 650; --omd-heading-tracking: -.02em;
+  padding-top: 16px; padding-bottom: 24px;
+  & .hWmORq_body {
+    & [class*="_markdown_"] :is(th,td) { padding: 9px 12px; border-color: var(--omd-border); }
+    & [class*="_markdown_"] th { font-weight: 550; color: var(--omd-muted); font-size: .88em; }
+    & [class*="_markdown_"] pre { border: 0; border-radius: 0 0 16px 16px; background: transparent; }
+    & .md-code-block { --dsl-code-block-border-radius: 16px; border: 1px solid var(--omd-glass-edge); background: var(--omd-glass-control); }
+    & [data-code-block-banner] { background: transparent; border-bottom: 1px solid var(--omd-border); }
+  }
+}
+html.omd[data-omd-layout="ios-liquid"] .Sixlwa_bubble { padding: 11px 16px; box-shadow: 0 3px 12px color-mix(in srgb, var(--omd-user-bg) 12%, transparent); border-bottom-right-radius: 8px; }
 html.omd[data-omd-layout="ios-liquid"] .Sixlwa_bubble :is(a,code) { color: inherit; }
 html.omd[data-omd-layout="ios-liquid"] .Sixlwa_bubble code { background: #ffffff26; }
 html.omd[data-omd-layout="ios-liquid"] [data-chat-flow-kind] { line-height: var(--omd-line-height); }
@@ -202,30 +213,30 @@ html.omd[data-omd-layout="ios-liquid"] :is([role=tooltip],.tx-cu-live-banner) { 
     grid-column: 3; grid-row: 1;
   }
   /* The original six sidebar actions become a floating bottom dock on phones. */
-  html.omd[data-omd-layout="ios-liquid"]:not(:where([data-windows-titlebar])) .pI_x6G_frame[data-sidebar-collapsed="true"] {
+  html.omd[data-omd-layout="ios-liquid"]:not(:where([data-windows-titlebar])) .pI_x6G_frame[data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) {
     grid-template-columns: 0 minmax(0, 1fr) 0 !important;
     box-sizing: border-box; padding-bottom: calc(78px + env(safe-area-inset-bottom));
     grid-template-rows: minmax(0, 1fr);
   }
-  html.omd[data-omd-layout="ios-liquid"]:not(:where([data-windows-titlebar])) [data-sidebar-collapsed="true"] .pI_x6G_sidebarCol {
+  html.omd[data-omd-layout="ios-liquid"]:not(:where([data-windows-titlebar])) [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) .pI_x6G_sidebarCol {
     position: fixed; bottom: max(10px, env(safe-area-inset-bottom)); left: 12px; right: 12px; height: 60px; z-index: 12; overflow: visible;
   }
-  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"] .pI_x6G_centerCol { grid-column: 2; grid-row: 1; }
-  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"] .pI_x6G_rightbarCol { grid-column: 3; grid-row: 1; }
-  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"] .hHd-Xa_root {
+  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) .pI_x6G_centerCol { grid-column: 2; grid-row: 1; }
+  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) .pI_x6G_rightbarCol { grid-column: 3; grid-row: 1; }
+  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) .hHd-Xa_root {
     width: 100% !important; height: 60px; margin: 0; padding: 6px; flex-direction: row;
     align-items: center; justify-content: space-around; gap: 2px; border-radius: 28px;
   }
-  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"] :is(.hHd-Xa_logoRow,.hHd-Xa_newSession,.hHd-Xa_panelList,.hHd-Xa_panelRow,.hHd-Xa_footArea) { margin: 0; padding: 0; flex: 0 0 auto; border: 0; }
-  html.omd[data-omd-layout="ios-liquid"]:not(:where([data-windows-titlebar])) [data-sidebar-collapsed="true"] :is(.hHd-Xa_regionArea,.bhn1Oq_rail) { display: flex; flex: 0 0 auto; flex-direction: row; align-items: center; padding: 0; margin: 0; overflow: visible; }
-  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"] .bhn1Oq_sectionHeader { display: contents; }
-  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"] .bhn1Oq_listArea:empty { display: none; }
-  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"] :is(.bhn1Oq_headerActions,.VOzbGW_triggerRow) { padding: 0; margin: 0; height: auto; }
-  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"] :is(.hHd-Xa_iconButton,.hHd-Xa_panelRow,.VOzbGW_trigger,.bhn1Oq_iconButton,.bhn1Oq_searchButton,.hHd-Xa_newSession) { width: 44px; height: 44px; min-height: 44px; border-radius: 50%; color: var(--omd-accent); }
+  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) :is(.hHd-Xa_logoRow,.hHd-Xa_newSession,.hHd-Xa_panelList,.hHd-Xa_panelRow,.hHd-Xa_footArea) { margin: 0; padding: 0; flex: 0 0 auto; border: 0; }
+  html.omd[data-omd-layout="ios-liquid"]:not(:where([data-windows-titlebar])) [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) :is(.hHd-Xa_regionArea,.bhn1Oq_rail) { display: flex; flex: 0 0 auto; flex-direction: row; align-items: center; padding: 0; margin: 0; overflow: visible; }
+  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) .bhn1Oq_sectionHeader { display: contents; }
+  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) .bhn1Oq_listArea:empty { display: none; }
+  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) :is(.bhn1Oq_headerActions,.VOzbGW_triggerRow) { padding: 0; margin: 0; height: auto; }
+  html.omd[data-omd-layout="ios-liquid"] [data-sidebar-collapsed="true"]:not([data-sidebar-drawer]) :is(.hHd-Xa_iconButton,.hHd-Xa_panelRow,.VOzbGW_trigger,.bhn1Oq_iconButton,.bhn1Oq_searchButton,.hHd-Xa_newSession) { width: 44px; height: 44px; min-height: 44px; border-radius: 50%; color: var(--omd-accent); }
   html.omd[data-omd-layout="ios-liquid"] .wSkVaW_root { --dsh-chat-content-width: calc(100% - 28px); --dsh-composer-card-max-width: calc(100% - 20px); }
   html.omd[data-omd-layout="ios-liquid"] .hHd-Xa_root { margin-block: 8px; height: calc(100% - 16px); }
   html.omd[data-omd-layout="ios-liquid"] .hHd-Xa_collapsed { padding-inline: 2px; margin-inline: 4px; width: calc(100% - 8px) !important; }
-  html.omd[data-omd-layout="ios-liquid"] .wSkVaW_header { min-height: 98px; padding: 16px 10px 10px; gap: 8px; }
+  html.omd[data-omd-layout="ios-liquid"] .wSkVaW_header { min-height: 80px; padding: 8px 10px; gap: 4px; }
   html.omd[data-omd-layout="ios-liquid"] .wSkVaW_titleRow { gap: 4px; }
   html.omd[data-omd-layout="ios-liquid"] .wSkVaW_crumbCurrent { font-size: 17px; line-height: 25px; }
   html.omd[data-omd-layout="ios-liquid"] .wSkVaW_headerUtilities { margin-left: 0; gap: 3px; }
@@ -233,7 +244,7 @@ html.omd[data-omd-layout="ios-liquid"] :is([role=tooltip],.tx-cu-live-banner) { 
   html.omd[data-omd-layout="ios-liquid"] .wSkVaW_tab { padding: 4px 18px; }
   html.omd[data-omd-layout="ios-liquid"] .EvIC1a_column { padding-top: 8px; }
   html.omd[data-omd-layout="ios-liquid"] .Sixlwa_bubble { padding: 10px 14px; }
-  html.omd[data-omd-layout="ios-liquid"] [data-composer-card] { border-radius: 24px; }
+  html.omd[data-omd-layout="ios-liquid"] [data-composer-card] { border-radius: 24px; padding-top: 10px; gap: 6px; }
   html.omd[data-omd-layout="ios-liquid"] [data-composer-input] { padding-inline: 14px; font-size: max(16px, var(--dsh-content-font-size, 15px)); }
   html.omd[data-omd-layout="ios-liquid"] [data-composer-placeholder] { left: 14px; font-size: 13px; }
   html.omd[data-omd-layout="ios-liquid"] .uV2eYG_row { gap: 4px; padding: 2px 8px 8px; }

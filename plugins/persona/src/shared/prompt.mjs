@@ -13,7 +13,7 @@ export function applyPersonality(assembly, context, service) {
   const session = context?.agent?.session;
   if (!session || isUnseededSubagent(session) || assembly.sections.some(section => section.name === 'dsh-persona:applied' || section.name === 'dsh-persona:personality')) return assembly;
   const text = renderPersonality((service.forPrompt?.(session) ?? service.forSession(session)).modules);
-  return text ? { ...assembly, sections: [...assembly.sections, { name: 'dsh-persona:personality', text, interpolate: false }] } : assembly;
+  return text ? { ...assembly, sections: [...assembly.sections, { name: 'dsh-persona:personality', order: 3, text, interpolate: false }] } : assembly;
 }
 
 export function isUnseededSubagent(session) {

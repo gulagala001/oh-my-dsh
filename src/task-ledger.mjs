@@ -1,3 +1,4 @@
+import { frozenJsonValue } from './frozen-json.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { deepFreeze } from '@deepseek-ai/dsh-util-values';
 
@@ -66,18 +67,22 @@ const fromEvent = event => {
 export const taskSnapshotFromEvents = events => fromEvent(events.findLast(event => event.type === TODOLIST_EVENT));
 const snapshots = new WeakMap();
 
-// This is a derived cache for one Session object, never a session-ID authority.
-// Native logs are immutable append-only snapshots; inspect only the new suffix
-// and reuse the decoded ledger when unrelated events or quiet copies arrive.
+// Cache by immutable snapshot identity. A shared tail alone cannot prove that
+// earlier tasks survived a rewind, an import, or an in-place adapter update.
 export function readTaskSnapshot(session) {
   const events = session.snapshotEvents(), cached = snapshots.get(session);
-  const samePrefix = cached && events.length >= cached.length && (!cached.length || events[cached.length - 1] === cached.tail);
-  let event = samePrefix ? cached.event : undefined;
-  for (let i = events.length - 1; i >= (samePrefix ? cached.length : 0); i--) {
-    if (events[i].type === TODOLIST_EVENT) { event = events[i]; break; }
+  if (cached?.events && cached.events.deref() === events) return cached.snapshot;
+  let stable = Object.isFrozen(events), event;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const current = events[i];
+    if (stable && (!Object.isFrozen(current) || Object.getOwnPropertyDescriptor(events, i)?.value !== current
+      || !Object.hasOwn(Object.getOwnPropertyDescriptor(current, 'type') ?? {}, 'value'))) stable = false;
+    if (current.type === TODOLIST_EVENT) { event = current; break; }
   }
-  const snapshot = cached && cached.event === event ? cached : fromEvent(event);
-  if (cached && snapshot !== cached && isDeepStrictEqual(cached.record, snapshot.record)) snapshot.record = cached.record;
-  snapshots.set(session, { ...snapshot, length: events.length, tail: events.at(-1) });
+  const previous = cached?.snapshot;
+  const fixed = frozenJsonValue(event);
+  const snapshot = fixed && previous && previous.event === event ? previous : fromEvent(event);
+  if (previous && snapshot !== previous && isDeepStrictEqual(previous.record, snapshot.record)) snapshot.record = previous.record;
+  snapshots.set(session, { snapshot: Object.freeze(snapshot), events: stable && fixed ? new WeakRef(events) : null });
   return snapshot;
 }

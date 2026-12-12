@@ -1,3 +1,4 @@
+import { toolSchemas } from './host/tool-view.mjs';
 import { createHash } from 'node:crypto';
 import { promptText } from './cc-adaptation/texts.mjs';
 import { highestEffort } from './model-efforts.mjs';
@@ -51,6 +52,14 @@ export function hasNativeTeamTools(schemas = []) {
   return ['send_message', 'list_agents', 'wait_agent',
     'team_task_create', 'team_task_list', 'team_task_get', 'team_task_update'].every(name => tools.has(name))
     && Object.hasOwn(tools.get('send_message').parameters?.properties ?? {}, 'agent');
+}
+function availableTools(tools, scope) {
+  if (!tools) return [];
+  return toolSchemas({ tools }, scope, undefined, true);
+}
+function hasWorkflow(schemas) {
+  const fields = schemas.find(tool => tool.name === 'workflow')?.parameters?.properties;
+  return Boolean(fields?.script && fields.meta || fields?.resumeFromRunId);
 }
 function hasWorkflowResume(schemas) {
   return schemas.some(tool => tool.name === 'workflow' && tool.parameters?.properties?.resumeFromRunId);
@@ -116,12 +125,12 @@ export class UltracodeControl {
   }
   teamAvailable(agent, schemas) {
     return Boolean(agent && this.ctx.get('agentTeams')?.isEnabled(agent)
-      && hasNativeTeamTools(schemas ?? agent.ctx.get('tools')?.schemas(agent)));
+      && hasNativeTeamTools(schemas ?? availableTools(agent.ctx.get('tools'), agent)));
   }
   capabilities(agent) {
     const eligible = this.eligible(agent);
-    const schemas = eligible ? agent.ctx.get('tools')?.schemas(agent) ?? [] : [];
-    return { eligible, workflowAvailable: hasWorkflowResume(schemas), teamAvailable: eligible && this.teamAvailable(agent, schemas) };
+    const schemas = eligible ? availableTools(agent.ctx.get('tools'), agent) ?? [] : [];
+    return { eligible, workflowAvailable: hasWorkflow(schemas), workflowResumeReady: hasWorkflowResume(schemas), teamAvailable: eligible && this.teamAvailable(agent, schemas) };
   }
   coldTeamAvailable(events) {
     // Native Team tools are installed per live Agent. For a cold session only
@@ -181,16 +190,16 @@ export class UltracodeControl {
     if (!current || current.broken !== undefined) return unavailable('当前 OMD preset 不可用；保留已保存模式。');
     const result = { eligible: true, capability: 'cold-preset', workflowAvailable: false, workflowResumeReady: false,
       reason: '已核对 OMD preset；未确认 Workflow 续跑能力，恢复会话后将重新核验。' };
-    if (!current.rows?.some(row => row.moduleName === 'oh-my-dsh/host/tool-workflow' && row.enabled === true && row.fiberState === 2)
-      || typeof presets.acquireScope !== 'function' || typeof tools?.schemas !== 'function') return result;
+    if (!current.rows?.some(row => ['@deepseek-ai/dsh-tool-workflow', 'oh-my-dsh/host/tool-workflow'].includes(row.moduleName) && row.enabled === true && row.fiberState === 2)
+      || typeof presets.acquireScope !== 'function' || (!tools?.schemas && !tools?.getAll)) return result;
     // Inspect the standing preset without hydrating its Agent or admitting a resume.
     const lease = await presets.acquireScope(preset);
     try {
       signal?.throwIfAborted();
-      const schemas = tools.schemas(lease.key);
+      const schemas = availableTools(tools, lease.key);
       if (!Array.isArray(schemas)) throw Error('原生 Workflow 工具查询无效');
-      if (!hasWorkflowResume(schemas)) return result;
-      return { ...result, workflowAvailable: true, reason: '已核对 OMD preset 与 Workflow schema；须恢复会话后才能执行续跑。' };
+      if (!hasWorkflow(schemas)) return result;
+      return { ...result, workflowAvailable: true, reason: '此预设提供原生 Workflow，恢复会话后会重新核对支持的操作。' };
     } finally { await lease[Symbol.asyncDispose](); }
   }
   async inspect(sessionId, signal) {
@@ -244,7 +253,7 @@ export class UltracodeControl {
       this.prepare(agent);
       if (input.expectedRevision !== undefined && input.expectedRevision !== before.revision) throw new Error('模型设置已在另一处更新，请重试');
       if (mode !== 'off' && !before.eligible && !restoring) throw new Error('Ultra 需要当前会话的 OMD 协作能力');
-      if (mode === 'ultra' && submode === 'workflow' && !before.workflowAvailable && !restoring) throw new Error('Ultra Workflow 需要当前会话的 Workflow 续跑能力');
+      if (mode === 'ultra' && submode === 'workflow' && !before.workflowAvailable && !restoring) throw new Error('Ultra Workflow 需要当前会话提供 Workflow 脚本或 Workflow 续跑能力');
       if (mode === 'ultra' && submode === 'team' && !before.teamAvailable && !restoring) throw new Error('请先在 DSH 中启用 Agent Team');
       const controller = this.ctx.get('sessionController');
       if (!controller) throw new Error('当前宿主未提供模型选择服务');
@@ -312,7 +321,7 @@ export class UltracodeControl {
       return { ...assembly, sections: assembly.sections.map(section => section.name === 'team:policy' ? { ...section, text: guide.text, interpolate: false } : section) };
     }
     const text = on ? [submode === 'workflow' ? ULTRA_WORKFLOW_ON : '', guide.text].filter(Boolean).join('\n\n') : ULTRA_OFF;
-    return text ? { ...assembly, sections: [...assembly.sections, { name: 'omd:ultra', text: '## Collaboration mode\n' + text, interpolate: false }] } : assembly;
+    return text ? { ...assembly, sections: [...assembly.sections, { name: 'omd:ultra', order: 83, text: '## Collaboration mode\n' + text, interpolate: false }] } : assembly;
   }
   committed(session, event) {
     if (event.type === 'turn/start') {

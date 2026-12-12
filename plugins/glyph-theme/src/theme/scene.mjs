@@ -37,27 +37,49 @@ export function createCharacterScene() {
     if (!rect) return;
     const active = still ? [] : trails.filter(p => now - p.time < 900);
     const clicks=still?[]:waves.clicks,ultraWaves=still?[]:waves.ultra;
-    const deforming=active.length||clicks.length||ultraWaves.length;
-    const hex=ink.match(/^#([a-f\d]{3}|[a-f\d]{6})$/i)?.[1];
+    // The displacement is exactly zero outside the union of these bounds.
+    // Restrict expensive distance and wave sampling to the affected scanlines.
+    const regions = [
+      ...active.map(p => ({ ...p, radius:145 })),
+      ...clicks.map(w => ({ ...w, radius:w.radius + w.width * 2.4 })),
+      ...ultraWaves,
+    ];
+    const hex=ultraWaves.length && ink.match(/^#([a-f\d]{3}|[a-f\d]{6})$/i)?.[1];
     const expanded=hex?.length===3?[...hex].map(c=>c+c).join(''):hex;
-    const rgb=expanded?[0,2,4].map(i=>parseInt(expanded.slice(i,i+2),16)):(ink.match(/[\d.]+/g)||['255','255','255']).slice(0,3).map(Number);
+    const rgb=!ultraWaves.length ? null : expanded?[0,2,4].map(i=>parseInt(expanded.slice(i,i+2),16)):(ink.match(/[\d.]+/g)||['255','255','255']).slice(0,3).map(Number);
     const chars = '·:;=+×#';
+    const start = Math.max(0, Math.floor(rect.left / stepX));
+    const end = Math.min(cols, Math.ceil(rect.right / stepX));
+    function base(row, y, first, last) {
+      for (let col = first, index = row * cols + first; col < last; col++, index++) {
+        const light = values[index];
+        if (light < .025) continue;
+        const x = (col + .5) * stepX;
+        if (!covered(index, x, y)) glyph(chars[Math.min(chars.length - 1, Math.floor(light * chars.length))], x, y, ink, light, stepY + .6);
+      }
+    }
     for (let row = Math.max(0, Math.floor(rect.top / stepY)); row < Math.min(rows, Math.ceil(rect.bottom / stepY)); row++) {
-      for (let col = Math.max(0, Math.floor(rect.left / stepX)); col < Math.min(cols, Math.ceil(rect.right / stepX)); col++) {
-        const x = (col + .5) * stepX, y = (row + .5) * stepY;
-        // With no live interaction the deformation is exactly the identity.
-        // Keep the same grid/light, avoiding per-cell empty packets and trig.
-        if(!deforming) {
-          const light=values[row*cols+col];
-          if(light>=.025&&!covered(row*cols+col,x,y))glyph(chars[Math.min(chars.length-1,Math.floor(light*chars.length))],x,y,ink,light,stepY+.6);
-          continue;
-        }
+      const y = (row + .5) * stepY;
+      let left = Infinity, right = -Infinity;
+      for (const wave of regions) {
+        if (Math.abs(y - wave.y) > wave.radius) continue;
+        left = Math.min(left, wave.x - wave.radius);
+        right = Math.max(right, wave.x + wave.radius);
+      }
+      if (right < left) { base(row, y, start, end); continue; }
+      const affected = Math.max(start, Math.min(end, Math.floor(left / stepX)));
+      const after = Math.max(affected, Math.min(end, Math.ceil(right / stepX)));
+      base(row, y, start, affected);
+      for (let col = affected; col < after; col++) {
+        const x = (col + .5) * stepX;
         // Keep covered source values: waves can refract them into visible cells.
         if (covered(row * cols + col, x, y)) continue;
         let dx = 0, dy = 0, energy = 0;
         for (const point of active) {
           const age = (now - point.time) / 900;
-          const vx = x - point.x, vy = y - point.y, distance = Math.hypot(vx, vy) || 1;
+          const vx = x - point.x, vy = y - point.y;
+          if (Math.abs(vx) > 145 || Math.abs(vy) > 145) continue;
+          const distance = Math.hypot(vx, vy) || 1;
           if (distance > 145) continue;
           const edge = Math.max(0, 1 - distance / 145);
           const ripple = Math.sin(distance * .065 - age * 8) * edge * (1 - age);
@@ -84,6 +106,7 @@ export function createCharacterScene() {
         const color=tint>.001?`rgb(${rgb.map((c,i)=>Math.round(c+(ultra.color[i]-c)*tint)).join(',')})`:ink;
         glyph(chars[Math.min(chars.length - 1, Math.floor(light * chars.length))], x, y, color, light, stepY + .6);
       }
+      base(row, y, after, end);
     }
   }
   return {begin,write,paint};

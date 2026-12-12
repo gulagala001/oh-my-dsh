@@ -1,4 +1,6 @@
+import { buildVersion } from './host-targets.mjs';
 import { execFileSync } from 'node:child_process';
+import { unpackReport } from './npm-pack.mjs';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -15,9 +17,9 @@ const host = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const provenance = join(root, 'plugins/deepseek-workbench.json');
 const current = JSON.parse(await readFile(provenance, 'utf8'));
 const expectedHost = adapterOnly || bundled ? current.host : host.devDependencies['@deepseek-ai/dsh'];
-if (manifest.name !== 'dsh-deepseek-workbench' || manifest.engines.dsh !== expectedHost || adapterOnly && manifest.version !== current.version)
+if (manifest.name !== 'dsh-deepseek-workbench' || buildVersion(manifest) !== expectedHost || adapterOnly && manifest.version !== current.version)
   throw Error('Matching standalone Workbench source required');
-const [packed] = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--dry-run', '--json'], { cwd: source, encoding: 'utf8' }));
+const packed = unpackReport(execFileSync('npm', ['pack', '--ignore-scripts', '--dry-run', '--json'], { cwd: source, encoding: 'utf8' }));
 const isAdapter = path => path.startsWith('desktop/') || /^docs\/desktop-host(?:_EN)?\.md$/.test(path);
 const selected = adapterOnly ? packed.files.filter(({ path }) => isAdapter(path)) : packed.files;
 const local = join(root, '../.local');
@@ -44,6 +46,6 @@ for (const { path } of selected) {
 await rename(join(root, 'plugins/deepseek-workbench'), join(stage, 'previous'));
 try { await rename(join(stage, 'package'), join(root, 'plugins/deepseek-workbench')); }
 catch (error) { await rename(join(stage, 'previous'), join(root, 'plugins/deepseek-workbench')); throw error; }
-await writeFile(provenance, JSON.stringify({ package: manifest.name, version: manifest.version, host: manifest.engines.dsh, source: '../deepseek-workbench', files }, null, 2) + '\n');
+await writeFile(provenance, JSON.stringify({ package: manifest.name, version: manifest.version, host: buildVersion(manifest), source: '../deepseek-workbench', files }, null, 2) + '\n');
 execFileSync(process.execPath, [fileURLToPath(new URL('./build-credits.mjs', import.meta.url)), '--write'], { stdio: 'inherit' });
 console.log(`Synced ${Object.keys(files).length} Workbench files; previous snapshot retained in ${stage}/previous`);

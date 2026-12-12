@@ -10,7 +10,7 @@ const untrace = value => value?.[symbols.original] || value;
 const yamlOptions = { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: value => value }] };
 
 function legacyEntries(ctx) {
-  const loader = untrace(ctx.root.get('loader'));
+  const loader = untrace((ctx[Symbol.for('cordis.root')] ?? ctx.root).get('loader'));
   return [...(loader?.entries?.() ?? [])].filter(entry => entry?.options?.disabled !== true
     && currentModuleName(entry?.options?.name) !== entry?.options?.name);
 }
@@ -21,7 +21,7 @@ function legacyEntries(ctx) {
 // removed while it runs, so it is only deselected here.
 function refuseBesideLegacyPackage(ctx) {
   if (!legacyEntries(ctx).length) return;
-  const manager = ctx.root.get('pluginManager');
+  const manager = (ctx[Symbol.for('cordis.root')] ?? ctx.root).get('pluginManager');
   void Promise.resolve(manager?.listBundles?.())
     .then(rows => rows?.some(row => row.name === LEGACY_PACKAGE && row.enabled) ? manager.setBundleEnabled(LEGACY_PACKAGE, false) : undefined)
     .then(result => { if (result?.application === 'failed') throw new Error(result.error?.message ?? 'failed'); })
@@ -132,7 +132,7 @@ function reloadProfileOnce(ctx) {
   const owner = ctx.fiber;
   void (async () => {
     await owner.await?.();
-    const loader = untrace(ctx.root.get('loader'));
+    const loader = untrace((ctx[Symbol.for('cordis.root')] ?? ctx.root).get('loader'));
     await loader?.await?.();
     const editor = ctx.get('configEditor'), row = editor?.configuration?.().find(row => row.entry.options.id === 'agent-preset-registry');
     if (row) await editor.edit(row.entry, current => current);

@@ -37,7 +37,7 @@ function failure(error) {
 }
 
 export function acquireOpenCU(ctx, { namespace = 'opencu', config = {}, getConfig, configuration = true } = {}) {
-  const root = ctx.root;
+  const root = (ctx[Symbol.for('cordis.root')] ?? ctx.root);
   let entry = roots.get(root);
   if (entry?.retiring) throw new Error('OpenCU is releasing the last lease; retry after cleanup');
   if (!entry) {
@@ -45,7 +45,7 @@ export function acquireOpenCU(ctx, { namespace = 'opencu', config = {}, getConfi
     entry.browserHost = createBrowserHost({ onDisconnect: id => {
       void entry.nativePresentation.close(id).catch(error => console.error('OpenCU native monitor cleanup', error));
     } });
-    const routesEnabled = () => Boolean(root.get('omd') || [...entry.leases].some(owner => owner.namespace === 'omd-opencu'));
+    const routesEnabled = () => [...entry.leases].some(owner => owner.namespace === 'omd-opencu');
     const browserConfig = () => {
       const config = entry.config();
       return { ...config, managedFallback: routesEnabled() && config.browserEnabled !== false && !config.cdpEndpoint && !config.browserOptions?.context };
@@ -138,6 +138,7 @@ export function acquireOpenCU(ctx, { namespace = 'opencu', config = {}, getConfi
       }
       if (endpoint === 'presentation/event') return entry.presentation.event(args);
       if (endpoint === 'nativePresentation') {
+        if (entry.config().browserOnly) return { ok: true, available: false };
         const owner = entry.browserHost.presentationConnection(args.rendererId);
         if (requestSource !== 'interface' || !owner) throw new Error('The monitoring window is no longer connected');
         const data = args.args ?? {};
@@ -165,6 +166,7 @@ export function acquireOpenCU(ctx, { namespace = 'opencu', config = {}, getConfi
           const id = sessionKey ?? root;
           let computer = entry.computers.get(id);
           if (!computer) { computer = createComputerSession((method, payload, waiting) => entry.request(method, payload, { signal: ['stop','interrupt'].includes(method) ? undefined : computer.signal, attachments: computer.attachments, sessionKey: id, modelProjection: true, requestSource:'tool', onApprovalWait: waiting?.onApprovalWait })); entry.computers.set(id, computer); }
+          if (entry.config().browserOnly) args = { ...args, browserOnly: true };
           computer.attachments = attachments;
           result = endpoint === 'computer_use_reset' ? await computer.reset() : await computer.run(args, signal);
         } else if (endpoint === 'openTarget' && args.browserId) {
@@ -300,16 +302,17 @@ export function acquireOpenCU(ctx, { namespace = 'opencu', config = {}, getConfi
 export function installTools(scope, options = {}) {
   const ctx = Context.is(scope) ? scope : scope.ctx;
   const isolation = ctx[Context.isolate]?.tools;
-  const scopeKey = scopeOf(ctx) ?? isolation ?? ctx.root;
-  if (roots.get(ctx.root)?.tools.get(scopeKey)?.closing) throw new Error('OpenCU tools are releasing; retry after cleanup');
+  const root = ctx[Symbol.for('cordis.root')] ?? ctx.root;
+  const scopeKey = scopeOf(ctx) ?? isolation ?? root;
+  if (roots.get(root)?.tools.get(scopeKey)?.closing) throw new Error('OpenCU tools are releasing; retry after cleanup');
   const lease = acquireOpenCU(ctx, options);
-  const entry = roots.get(ctx.root);
+  const entry = roots.get(root);
   let record = entry.tools.get(scopeKey);
   if (!record) {
-    const owner = isolation ? ctx.root.isolate('tools', isolation) : ctx.root;
+    const owner = isolation ? root.isolate('tools', isolation) : root;
     const registrationScope = scopeOf(ctx) ? createScope(owner, scopeOf(ctx)) : { ctx: owner, dispose: async () => {} };
     record = { refs: 0, registrationScope };
-    record.fiber = registrationScope.ctx.inject(['tools', 'attachments'], toolsCtx => installToolDefinitions(toolsCtx, lease, scopeKey));
+    record.fiber = registrationScope.ctx.inject(['tools', 'attachments'], toolsCtx => installToolDefinitions(toolsCtx, lease, scopeKey, options));
     entry.tools.set(scopeKey, record);
   }
   record.refs++;

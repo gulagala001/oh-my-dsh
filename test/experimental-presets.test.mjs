@@ -112,7 +112,9 @@ test('real host loads the optional preset and retains Python state across availa
   assert.equal(config[setting], true);
   assert.match((await command()).result.text, /on/);
   await ctx.settings.update('oh-my-dsh', { [setting]: false });
-  assert.match((await cell("await agents.spawn('Unavailable', 'Check disabled setting')")).value, /disabled in Unharnessed settings/);
+  const blocked = await cell("await agents.spawn('Unavailable', 'Check disabled setting')");
+  assert.equal(blocked.isError, true);
+  assert.match(blocked.content?.map(block => block.text ?? '').join('\n') ?? '', /disabled in Unharnessed settings/);
   assert.equal((await command('on')).result.kind, 'error');
   await ctx.settings.update('oh-my-dsh', { [setting]: true });
   assert.match((await command()).result.text, /on/);
@@ -159,6 +161,8 @@ test('real host loads the optional preset and retains Python state across availa
   const noShell = await ctx.agents.create({ sessionId: SessionId('no-shell-' + randomUUID()), meta: { cwd: dir, agentPreset: missing.id },
     setup: async scope => { await ctx.agentPresets.mount(scope, missing.id); } });
   assert.match((await cell('preserved = 42\npreserved', noShell.agent)).value, /42/);
-  assert.match((await cell("bash('printf must-not-run')", noShell.agent)).value, /Configured bashCommand.*unavailable/);
+  const noShellErr = await cell("bash('printf must-not-run')", noShell.agent);
+  assert.equal(noShellErr.isError, true);
+  assert.match(noShellErr.content?.map(block => block.text ?? '').join('\n') ?? '', /Configured bashCommand.*unavailable/);
   assert.match((await cell('preserved', noShell.agent)).value, /42/);
 });

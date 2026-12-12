@@ -1,3 +1,5 @@
+import { textBoundary } from '../text-boundary.mjs';
+import { frozenJsonValue } from '../frozen-json.mjs';
 import { createHash } from 'node:crypto';
 import { setImmediate as yieldImmediate } from 'node:timers/promises';
 import { deriveEventMessage } from '@deepseek-ai/dsh-session';
@@ -309,6 +311,7 @@ export function originalEvent(event, calls = new Map(), includeText = true) {
 function foldedPattern(term) {
   // Match only ASCII case pairs, just like fold(), without copying every
   // history chunk. Explicit pairs leave all Unicode characters unchanged.
+  if (!/[a-z]/.test(term)) return null;
   return new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[a-z]/g, char => `[${char}${char.toUpperCase()}]`), 'g');
 }
 
@@ -326,9 +329,9 @@ function findTerm(chunk, term, offset, original, pattern) {
 }
 
 function snippet(part, at, length) {
-  let start = Math.max(0, at - 100), end = Math.min(part.text.length, start + SNIPPET_SIZE);
-  if (start > 0 && /[\udc00-\udfff]/.test(part.text[start])) start--;
-  if (end < part.text.length && /[\udc00-\udfff]/.test(part.text[end])) end--;
+  const context = Math.min(100, Math.max(0, SNIPPET_SIZE - length));
+  const start = textBoundary(part.text, Math.max(0, at - context), 1);
+  const end = textBoundary(part.text, Math.min(part.text.length, start + SNIPPET_SIZE));
   return { text: part.text.slice(start, end), offset: start, path: [...part.path], kind: part.kind,
     before: start > 0, after: end < part.text.length, ...(part.isError ? { isError: true } : {}) };
 }
@@ -340,53 +343,190 @@ const cursorFor = value => Buffer.from(JSON.stringify(value)).toString('base64ur
 // Cache only proven immutable accepted prefixes, never arbitrary mutable facades.
 // Each caller still resolves/authorizes its Session and takes a fresh snapshot.
 let originalIndexes = new WeakMap();
-const liveIndexes = new Set(), immutableValues = new WeakSet();
+const liveIndexes = new Set();
 const INDEX_MAX_BYTES = 8 * 1024 * 1024, INDEX_MAX_EVENTS = 4096, INDEX_IDLE_MS = 30_000;
-function immutableJson(value) {
-  const pending = [value], checked = new Set();
-  while (pending.length) {
-    const item = pending.pop();
-    if (typeof item === 'function' || typeof item === 'symbol') return false;
-    if (!item || typeof item !== 'object' || immutableValues.has(item)) continue;
-    if (!Object.isFrozen(item) || ![Object.prototype, Array.prototype, null].includes(Object.getPrototypeOf(item))) return false;
-    if (checked.has(item)) continue;
-    checked.add(item);
-    for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(item))) {
-      if (!Object.hasOwn(descriptor, 'value')) return false;
-      pending.push(descriptor.value);
-    }
-  }
-  for (const item of checked) immutableValues.add(item);
-  return true;
-}
 export function clearOriginalSearchCache() {
   for (const index of liveIndexes) clearTimeout(index.timer);
   liveIndexes.clear(); originalIndexes = new WeakMap();
 }
+const samePath = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+const isAsciiWord = c => (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95;
+const foldChar = c => (c >= 65 && c <= 90) ? c + 32 : c;
+
+function indexParts(parts, seq, words, bigrams) {
+  const seenWords = new Set(), seenBigrams = new Set();
+  for (const part of parts) {
+    const text = part.text, len = text.length;
+    let wStart = -1, prevCp = -1;
+    for (let i = 0; i < len; ) {
+      const c = text.charCodeAt(i);
+      const isPair = c >= 0xd800 && c <= 0xdbff && i + 1 < len && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00;
+      const cp = isPair ? (((c - 0xd800) << 10) + (text.charCodeAt(i + 1) - 0xdc00) + 0x10000) : c;
+      if (!isPair && isAsciiWord(c)) {
+        if (wStart < 0) wStart = i;
+      } else if (wStart >= 0) {
+        const w = text.slice(wStart, i).toLowerCase();
+        if (!seenWords.has(w)) {
+          seenWords.add(w);
+          let list = words.get(w); if (!list) { list = []; words.set(w, list); }
+          list.push(seq);
+        }
+        wStart = -1;
+      }
+      if (prevCp >= 0 && (prevCp >= 128 || cp >= 128)) {
+        const bg = String.fromCodePoint(foldChar(prevCp), foldChar(cp));
+        if (!seenBigrams.has(bg)) {
+          seenBigrams.add(bg);
+          let list = bigrams.get(bg); if (!list) { list = []; bigrams.set(bg, list); }
+          list.push(seq);
+        }
+      }
+      prevCp = cp;
+      i += isPair ? 2 : 1;
+    }
+    if (wStart >= 0) {
+      const w = text.slice(wStart).toLowerCase();
+      if (!seenWords.has(w)) {
+        seenWords.add(w);
+        let list = words.get(w); if (!list) { list = []; words.set(w, list); }
+        list.push(seq);
+      }
+    }
+  }
+}
+
+function intersectPostings(a, b, limit) {
+  const out = [];
+  let i = 0, j = 0;
+  const al = a.length, bl = b.length;
+  while (i < al && j < bl) {
+    const va = a[i]; if (va >= limit) break;
+    const vb = b[j]; if (vb >= limit) break;
+    if (va === vb) { out.push(va); i++; j++; }
+    else if (va < vb) i++;
+    else j++;
+  }
+  return out;
+}
+
+function slicePostings(list, limit) {
+  if (!list || !list.length) return [];
+  if (list[list.length - 1] < limit) return list;
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >>> 1; if (list[mid] < limit) lo = mid + 1; else hi = mid; }
+  return list.slice(0, lo);
+}
+
+function unionPostings(lists, limit) {
+  if (lists.length === 1) return slicePostings(lists[0], limit);
+  const seen = new Set();
+  for (const list of lists) {
+    if (!list) continue;
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i]; if (v >= limit) break;
+      seen.add(v);
+    }
+  }
+  return [...seen].sort((x, y) => x - y);
+}
+
+function candidateSeqs(prepared, query, terms, grams, cachedThrough) {
+  if (!prepared || !cachedThrough) return null;
+  const lists = [];
+  // Word-boundary pruning is strictly sound only when the full query itself
+  // enforces identifier boundaries (otherwise an exact phrase like "foo bar"
+  // can match inside "xfoo barz" without word boundaries on its outer edges).
+  const queryIsIdentifier = identifier.test(query);
+  for (const term of terms) {
+    if (queryIsIdentifier && identifier.test(term)) {
+      const runs = term.match(/[a-z0-9_]+/g);
+      if (runs?.length) {
+        for (const run of runs) {
+          const p = prepared.words.get(run);
+          if (!p) return [];
+          lists.push(p);
+        }
+      }
+    } else if (grams.has(term)) {
+      const values = grams.get(term);
+      const need = Math.ceil(0.75 * values.length);
+      const probeCount = values.length - need + 1;
+      const probeLists = [];
+      for (let k = 0; k < probeCount; k++) {
+        const p = prepared.bigrams.get(values[k]);
+        if (p) probeLists.push(p);
+      }
+      if (!probeLists.length) return [];
+      lists.push(unionPostings(probeLists, cachedThrough));
+    } else {
+      const chars = Array.from(term);
+      for (let i = 0; i + 1 < chars.length; i++) {
+        const c0 = chars[i].codePointAt(0), c1 = chars[i + 1].codePointAt(0);
+        if (c0 >= 128 || c1 >= 128) {
+          const p = prepared.bigrams.get(chars[i] + chars[i + 1]);
+          if (!p) return [];
+          lists.push(p);
+        }
+      }
+    }
+  }
+  if (!lists.length) return null;
+  lists.sort((a, b) => a.length - b.length);
+  let acc = slicePostings(lists[0], cachedThrough);
+  for (let i = 1; i < lists.length && acc.length; i++) {
+    acc = intersectPostings(acc, lists[i], cachedThrough);
+  }
+  return acc;
+}
+
 async function originalIndex(session, events, through, generation, signal) {
   if (!Object.isFrozen(events)) return null;
-  let previous = originalIndexes.get(session);
-  if (previous && (previous.generation !== generation || previous.records.length > events.length
-    || previous.records.some((record, index) => record.event.deref() !== events[index]))) previous = undefined;
-  const records = previous?.records.slice() ?? [], calls = new Map(previous?.calls),
-    hash = records.at(-1)?.hash.copy() ?? createHash('sha256');
-  let bytes = previous?.bytes ?? 0, work = 0;
-  const cooperate = async () => { signal?.throwIfAborted(); if (++work >= 32) { work = 0; await yieldImmediate(); signal?.throwIfAborted(); } };
-  for (let index = records.length; index < through && index < INDEX_MAX_EVENTS; index++) {
+  const cache = originalIndexes;
+  let previous = cache.get(session);
+  const target = Math.min(through, INDEX_MAX_EVENTS);
+  if (previous) {
+    const records = previous.records;
+    if (previous.generation !== generation || records.length > events.length) previous = undefined;
+    else if (previous.eventsRef.deref() !== events && records.some((rec, i) => rec.event.deref() !== events[i])) previous = undefined;
+  }
+  if (previous && (previous.records.length >= target || previous.capped)) {
+    // Fresh arrays can contain getters. Compare their values on every call,
+    // and reserve the identity shortcut for descriptor-verified snapshots.
+    previous.timer?.refresh?.();
+    return previous;
+  }
+  if (previous && previous.eventsRef.deref() !== events && previous.records.some((rec, i) =>
+    Object.getOwnPropertyDescriptor(events, i)?.value !== rec.event.deref())) return null;
+  const records = previous?.records ?? [], startLength = records.length;
+  const calls = previous ? previous.calls : new Map();
+  const words = previous ? previous.words : new Map();
+  const bigrams = previous ? previous.bigrams : new Map();
+  const hash = records.at(-1)?.hash.copy() ?? createHash('sha256');
+  const pendingRecords = [], pendingCalls = new Map();
+  let bytes = previous?.bytes ?? 0, capped = false, work = 0, sliceStart = performance.now();
+  const cooperate = async () => {
+    signal?.throwIfAborted();
+    if (++work >= 64) {
+      work = 0;
+      if (performance.now() - sliceStart >= 2) { await yieldImmediate(); signal?.throwIfAborted(); sliceStart = performance.now(); }
+    }
+  };
+  for (let index = records.length; index < target; index++) {
     await cooperate();
-    const event = events[index];
+    // Object.freeze permits accessor properties. Only cache fixed data slots.
+    const slot = Object.getOwnPropertyDescriptor(events, index);
+    if (!slot || !Object.hasOwn(slot, 'value')) return null;
+    const event = slot.value;
     if (!event || event.seq !== index) throw Error('目标会话原始事件序列不完整');
-    if (!immutableJson(event)) return null;
-    // Keep a tentative fold: an oversized document must not advance the cached
-    // call identities beyond the prefix represented by records.
+    if (!frozenJsonValue(event)) return null;
     const updates = new Map(), nextCalls = {
-      get: id => updates.has(id) ? updates.get(id) : calls.get(id),
-      has: id => updates.has(id) || calls.has(id),
+      get: id => updates.has(id) ? updates.get(id) : pendingCalls.has(id) ? pendingCalls.get(id) : calls.get(id),
+      has: id => updates.has(id) || pendingCalls.has(id) || calls.has(id),
       set(id, name) { updates.set(id, name); return this; },
     }, message = originalMessage(event, nextCalls);
     const parts = message ? [...messageParts(message, nextCalls)] : [];
     const weight = 512 + parts.reduce((sum, part) => sum + part.text.length * 2 + 160, 0);
-    if (bytes + weight > INDEX_MAX_BYTES) break;
+    if (bytes + weight > INDEX_MAX_BYTES) { capped = true; break; }
     hash.update(JSON.stringify([event.seq, event.type, message?.id, message?.role, message?.source, message?.toolCallId, message?.isError,
       message?.dispatch && [message.dispatch.rootCallId, message.dispatch.parentCallId, message.dispatch.name]]));
     for (const part of parts) {
@@ -396,12 +536,25 @@ async function originalIndex(session, events, through, generation, signal) {
         await cooperate(); hash.update(part.text.slice(offset, offset + CHUNK_SIZE), 'utf16le');
       }
     }
-    records.push({ event: new WeakRef(event), message: message ? { role: message.role, isError: message.isError } : null, parts, hash: hash.copy() });
-    for (const [id, name] of updates) calls.set(id, name);
+    pendingRecords.push({ seq: index, event: new WeakRef(event), message: message ? { role: message.role, isError: message.isError } : null, parts, hash: hash.copy(), digestHex: null, updates });
+    for (const [id, name] of updates) pendingCalls.set(id, name);
     bytes += weight;
   }
   signal?.throwIfAborted();
-  const index = { generation, records, calls, bytes, owner: new WeakRef(session) };
+  // Another reader may have published a different fork at the same offsets.
+  // Fall back to this request's own snapshot instead of mixing call identities.
+  if (cache !== originalIndexes || records.length !== startLength || (previous && cache.get(session) !== previous)) return null;
+  for (const { updates, ...stored } of pendingRecords) {
+    records.push(stored);
+    if (stored.parts.length) indexParts(stored.parts, stored.seq, words, bigrams);
+    for (const [id, name] of updates) calls.set(id, name);
+  }
+  if (previous) {
+    previous.bytes = bytes; previous.capped = previous.capped || capped; previous.eventsRef = new WeakRef(events);
+    previous.timer?.refresh?.();
+    return previous;
+  }
+  const index = { generation, records, calls, words, bigrams, bytes, capped, owner: new WeakRef(session), eventsRef: new WeakRef(events), queryCache: new Map() };
   const prior = originalIndexes.get(session);
   clearTimeout(prior?.timer); liveIndexes.delete(prior);
   originalIndexes.set(session, index); liveIndexes.add(index);
@@ -439,88 +592,152 @@ export async function searchOriginal(session, args = {}, { signal } = {}) {
   if (through > events.length || inherited > events.length) throw Error('原文搜索快照已变化；请重新搜索');
   const prepared = await originalIndex(session, events, through, generation, signal);
   const cachedThrough = Math.min(through, prepared?.records.length ?? 0);
-  const hash = cachedThrough ? prepared.records[cachedThrough - 1].hash.copy() : createHash('sha256'), calls = new Map(prepared?.calls), best = [];
+  const fullCached = Boolean(prepared) && cachedThrough === through;
+  const queryCacheKey = fullCached ? `${queryDigest}\0${through}\0${inherited}\0${args.cursor ?? ''}` : null;
+  if (queryCacheKey) {
+    const cachedPage = prepared.queryCache.get(queryCacheKey);
+    if (cachedPage) {
+      prepared.queryCache.delete(queryCacheKey); prepared.queryCache.set(queryCacheKey, cachedPage);
+      signal?.throwIfAborted();
+      return structuredClone(cachedPage);
+    }
+  }
+  const hash = fullCached ? null : (cachedThrough ? prepared.records[cachedThrough - 1].hash.copy() : createHash('sha256'));
+  const calls = fullCached ? null : new Map(prepared?.calls), best = [];
   const foldedQuery = fold(query), grams = new Map();
   for (const term of terms) if (/^\p{Script=Han}{3,}$/u.test(term)) {
     const chars = Array.from(term);
     grams.set(term, [...new Set(chars.slice(0, -1).map((char, index) => char + chars[index + 1]))]);
   }
   const fuzzyTerms = terms.filter(term => !grams.has(term));
-  const patterns = new Map([foldedQuery, ...terms].map(term => [term, foldedPattern(term)]));
+  const foldedQueryPattern = foldedPattern(foldedQuery);
+  const queryHasAsciiLetters = /[a-z]/i.test(query);
+  const patterns = new Map();
+  patterns.set(foldedQuery, foldedQueryPattern);
+  for (const term of terms) if (!patterns.has(term)) patterns.set(term, foldedPattern(term));
   const overlap = Math.max(query.length, ...terms.map(term => term.length), 2) - 1;
-  let work = 0, totalMatches = 0, cursorHit = !cursor;
-  const cooperate = async () => {
+  const pruned = cachedThrough ? candidateSeqs(prepared, query, terms, grams, cachedThrough) : null;
+  let work = 0, totalMatches = 0, cursorHit = !cursor, sliceStart = performance.now();
+  const shouldYield = () => {
     signal?.throwIfAborted();
-    if (++work >= 32) { work = 0; await yieldImmediate(); signal?.throwIfAborted(); }
+    if (++work >= 64) {
+      work = 0;
+      if (performance.now() - sliceStart >= 2) return true;
+    }
+    return false;
   };
-  for (let index = 0; index < through; index++) {
-    await cooperate();
-    const event = events[index];
-    if (!event || event.seq !== index) throw Error('目标会话原始事件序列不完整');
-    const cached = prepared?.records[index];
-    const message = cached ? cached.message : originalMessage(event, calls);
-    if (!cached) hash.update(JSON.stringify([event.seq, event.type, message?.id, message?.role, message?.source, message?.toolCallId, message?.isError,
-      message?.dispatch && [message.dispatch.rootCallId, message.dispatch.parentCallId, message.dispatch.name]]));
-    if (!message) continue;
-    const found = new Set(), gramHits = new Map(), marks = [], attachments = [];
-    let exact = false, foldedExact = false;
-    const mark = (part, at, length, priority = false) => {
-      if (at < 0) return;
-      const entry = snippet(part, at, length);
-      if (marks.some(old => JSON.stringify(old.path) === JSON.stringify(entry.path) && Math.abs(old.offset - entry.offset) < SNIPPET_SIZE / 2)) return;
-      if (priority) marks.unshift(entry); else marks.push(entry);
-      marks.splice(2);
-    };
-    for (const part of cached ? cached.parts : messageParts(message, calls)) {
-      await cooperate();
-      if (!cached) hash.update(JSON.stringify([part.path, part.kind, part.text.length, part.attachment, part.isError]));
-      if (part.attachment && attachments.length < 2) attachments.push(structuredClone(part.attachment));
-      for (let offset = 0; offset < part.text.length; offset += CHUNK_SIZE) {
-        await cooperate();
-        const text = part.text.slice(offset, offset + CHUNK_SIZE + overlap);
-        if (!cached) hash.update(part.text.slice(offset, offset + CHUNK_SIZE), 'utf16le');
-        if (!exact) { const at = findTerm(text, query, offset, part.text); if (at >= 0) { exact = true; mark(part, at, query.length, true); } }
-        let foldedAt;
-        if (!foldedExact) { foldedAt = findTerm(text, foldedQuery, offset, part.text, patterns.get(foldedQuery)); if (foldedAt >= 0) { foldedExact = true; mark(part, foldedAt, query.length, true); } }
-        for (const term of terms) if (!found.has(term)) {
-          const at = term === foldedQuery && foldedAt !== undefined ? foldedAt : findTerm(text, term, offset, part.text, patterns.get(term));
-          if (at >= 0) { found.add(term); mark(part, at, term.length); }
-        }
-        for (const [term, values] of grams) {
-          const hits = gramHits.get(term) || new Set();
-          for (const gram of values) if (!hits.has(gram)) { const at = text.indexOf(gram); if (at >= 0) { hits.add(gram); mark(part, offset + at, gram.length); } }
-          gramHits.set(term, hits);
+  const scanRange = async (seqList, startIdx, endIdx) => {
+    const count = seqList ? seqList.length : (endIdx - startIdx);
+    for (let pos = 0; pos < count; pos++) {
+      if (shouldYield()) { await yieldImmediate(); signal?.throwIfAborted(); sliceStart = performance.now(); }
+      const index = seqList ? seqList[pos] : (startIdx + pos);
+      const event = events[index];
+      if (!event || event.seq !== index) throw Error('目标会话原始事件序列不完整');
+      const cached = index < cachedThrough ? prepared.records[index] : undefined;
+      const message = cached ? cached.message : originalMessage(event, calls);
+      if (!cached) hash.update(JSON.stringify([event.seq, event.type, message?.id, message?.role, message?.source, message?.toolCallId, message?.isError,
+        message?.dispatch && [message.dispatch.rootCallId, message.dispatch.parentCallId, message.dispatch.name]]));
+      if (!message) continue;
+      let found, gramHits;
+      const marks = [], attachments = [];
+      let exact = false, foldedExact = false, foundCount = 0;
+      const singleFoldedTerm = terms.length === 1 && terms[0] === foldedQuery;
+      const mark = (part, at, length, priority = false) => {
+        if (at < 0) return;
+        const entry = snippet(part, at, length);
+        if (marks.some(old => samePath(old.path, entry.path) && Math.abs(old.offset - entry.offset) < SNIPPET_SIZE / 2)) return;
+        if (priority) marks.unshift(entry); else marks.push(entry);
+        marks.splice(2);
+      };
+      for (const part of cached ? cached.parts : messageParts(message, calls)) {
+        if (shouldYield()) { await yieldImmediate(); signal?.throwIfAborted(); sliceStart = performance.now(); }
+        if (!cached) hash.update(JSON.stringify([part.path, part.kind, part.text.length, part.attachment, part.isError]));
+        if (part.attachment && attachments.length < 2) attachments.push(structuredClone(part.attachment));
+        const plen = part.text.length;
+        for (let offset = 0; offset < plen; offset += CHUNK_SIZE) {
+          if (shouldYield()) { await yieldImmediate(); signal?.throwIfAborted(); sliceStart = performance.now(); }
+          const text = plen <= CHUNK_SIZE ? part.text : part.text.slice(offset, offset + CHUNK_SIZE + overlap);
+          if (!cached) hash.update(plen <= CHUNK_SIZE ? part.text : part.text.slice(offset, offset + CHUNK_SIZE), 'utf16le');
+          if (!exact) { const at = findTerm(text, query, offset, part.text); if (at >= 0) { exact = true; mark(part, at, query.length, true); } }
+          let foldedAt;
+          if (!foldedExact) {
+            if (!queryHasAsciiLetters) {
+              if (exact) { foldedExact = true; foldedAt = 0; }
+              else foldedAt = -1;
+            } else {
+              foldedAt = findTerm(text, foldedQuery, offset, part.text, foldedQueryPattern);
+              if (foldedAt >= 0) { foldedExact = true; mark(part, foldedAt, query.length, true); }
+            }
+          }
+          if (singleFoldedTerm) {
+            if (!foundCount && (exact || foldedExact)) foundCount = 1;
+          } else {
+            for (const term of terms) {
+              if (found?.has(term)) continue;
+              const at = term === foldedQuery && foldedAt !== undefined ? foldedAt : findTerm(text, term, offset, part.text, patterns.get(term));
+              if (at >= 0) { (found ??= new Set()).add(term); foundCount++; mark(part, at, term.length); }
+            }
+          }
+          if (grams.size) {
+            gramHits ??= new Map();
+            for (const [term, values] of grams) {
+              let hits = gramHits.get(term);
+              for (const gram of values) if (!hits?.has(gram)) { const at = text.indexOf(gram); if (at >= 0) { (hits ??= new Set()).add(gram); mark(part, offset + at, gram.length); } }
+              if (hits) gramHits.set(term, hits);
+            }
+          }
         }
       }
+      let score = exact ? 400000 : foldedExact ? 390000 : foundCount === terms.length ? 300000 : 0;
+      if (!score && grams.size && fuzzyTerms.every(term => found?.has(term))) {
+        const ratios = [...grams].map(([term, values]) => found?.has(term) ? 1 : (gramHits?.get(term)?.size || 0) / values.length);
+        if (ratios.every(ratio => ratio >= 0.75)) score = 200000 + Math.floor(1000 * Math.min(...ratios));
+      }
+      if (!score) continue;
+      totalMatches++;
+      const candidate = { seq: event.seq, score };
+      if (cursor && compare(candidate, cursor) === 0) cursorHit = true;
+      if (!after(candidate, cursor)) continue;
+      if (best.length > limit && compare(candidate, best[limit]) >= 0) continue;
+      const result = { ...candidate, sessionId: session.id, role: message.role, type: event.type, inherited: event.seq < inherited,
+        from: event.seq, to: event.seq, recall: { sessionId: session.id, from: event.seq, to: event.seq }, snippets: marks,
+        ...(message.role === 'tool' ? { isError: message.isError === true } : {}), ...(attachments.length ? { attachments } : {}) };
+      let at = best.length;
+      while (at && compare(result, best[at - 1]) < 0) at--;
+      best.splice(at, 0, result);
+      if (best.length > limit + 1) best.pop();
     }
-    let score = exact ? 400000 : foldedExact ? 390000 : found.size === terms.length ? 300000 : 0;
-    if (!score && grams.size && fuzzyTerms.every(term => found.has(term))) {
-      const ratios = [...grams].map(([term, values]) => found.has(term) ? 1 : (gramHits.get(term)?.size || 0) / values.length);
-      if (ratios.every(ratio => ratio >= 0.75)) score = 200000 + Math.floor(1000 * Math.min(...ratios));
-    }
-    if (!score) continue;
-    totalMatches++;
-    const candidate = { seq: event.seq, score };
-    if (cursor && compare(candidate, cursor) === 0) cursorHit = true;
-    if (!after(candidate, cursor)) continue;
-    const result = { ...candidate, sessionId: session.id, role: message.role, type: event.type, inherited: event.seq < inherited,
-      from: event.seq, to: event.seq, recall: { sessionId: session.id, from: event.seq, to: event.seq }, snippets: marks,
-      ...(message.role === 'tool' ? { isError: message.isError === true } : {}), ...(attachments.length ? { attachments } : {}) };
-    best.push(result); best.sort(compare); if (best.length > limit + 1) best.pop();
+  };
+  if (pruned !== null) {
+    if (pruned.length) await scanRange(pruned, 0, 0);
+    if (cachedThrough < through) await scanRange(null, cachedThrough, through);
+  } else {
+    await scanRange(null, 0, through);
   }
   signal?.throwIfAborted();
-  const snapshot = hash.digest('hex');
+  const snapshot = fullCached
+    ? (cachedThrough ? (prepared.records[cachedThrough - 1].digestHex ??= prepared.records[cachedThrough - 1].hash.copy().digest('hex')) : createHash('sha256').digest('hex'))
+    : hash.digest('hex');
   if (cursor && cursor.snapshot !== snapshot) throw Error('原文搜索快照已变化；请重新搜索');
   if (!cursorHit) throw Error('原文搜索 cursor 的位置无效；请重新搜索');
   const selected = [], base = { search: 'original', sessionId: session.id, query, limit, through, totalMatches };
   const continuation = last => cursorFor({ v: 1, generation, query: queryDigest, snapshot, through, score: last.score, seq: last.seq });
+  // The response is a JSON array plus an ASCII base64url cursor. Count each
+  // UTF-8 member once instead of serializing every growing prefix.
+  let bytes = Buffer.byteLength(JSON.stringify({ ...base, results: [], nextCursor: null })) - 4;
   for (const result of best.slice(0, limit)) {
-    const trial = [...selected, result], nextCursor = best.length > trial.length ? continuation(result) : null;
-    if (Buffer.byteLength(JSON.stringify({ ...base, results: trial, nextCursor })) > ORIGINAL_SEARCH_MAX_PAGE_BYTES) break;
+    const cursorBytes = best.length > selected.length + 1 ? continuation(result).length + 2 : 4;
+    bytes += (selected.length ? 1 : 0) + Buffer.byteLength(JSON.stringify(result));
+    if (bytes + cursorBytes > ORIGINAL_SEARCH_MAX_PAGE_BYTES) break;
     selected.push(result);
   }
   if (best.length && !selected.length) throw Error('原文搜索单项引用超过输出上限；请缩短查询或使用事件区间回查');
-  return { ...base, results: selected, nextCursor: best.length > selected.length ? continuation(selected.at(-1)) : null };
+  const page = { ...base, results: selected, nextCursor: best.length > selected.length ? continuation(selected.at(-1)) : null };
+  if (queryCacheKey) {
+    if (prepared.queryCache.size >= 32) prepared.queryCache.delete(prepared.queryCache.keys().next().value);
+    prepared.queryCache.set(queryCacheKey, structuredClone(page));
+  }
+  return page;
 }
 
 export function originalSearchContent(result) {

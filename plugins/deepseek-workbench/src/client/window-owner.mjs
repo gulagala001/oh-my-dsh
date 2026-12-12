@@ -1,7 +1,7 @@
 // One physical window can host multiple plugin scopes. Preserve the original
 // registry shape so a bundled and a standalone contributor can hand off.
 export function acquireWindowOwner(ctx, surface, key, mount) {
-  const shared = surface[key] ??= { owners: new Map(), leader: null };
+  const shared = surface[key] ?? { owners: new Map(), leader: null };
   shared.pending ??= Promise.resolve();
   function reconcile() {
     shared.pending = shared.pending.catch(() => {}).then(async () => {
@@ -19,15 +19,18 @@ export function acquireWindowOwner(ctx, surface, key, mount) {
       next.stop = () => lifetime.abort();
       next.dispose = async () => {
         next.stop();
-        const errors = [];
-        for (const fn of cleanups.slice().reverse()) {
-          try { await fn(); cleanups.splice(cleanups.lastIndexOf(fn), 1); }
-          catch (error) { errors.push(error); }
+        const errors = [], failed = [];
+        for (const fn of cleanups.splice(0).reverse()) {
+          try { await fn(); }
+          catch (error) { errors.push(error); failed.push(fn); }
         }
-        if (errors.length) throw new AggregateError(errors, 'Window contribution cleanup failed');
+        if (errors.length) {
+          cleanups.push(...failed.reverse());
+          throw new AggregateError(errors, 'Window contribution cleanup failed');
+        }
       };
       shared.leader = next;
-      try { mount(next.ctx, fn => cleanups.push(fn), lifetime.signal); }
+      try { (next.mount ?? mount)(next.ctx, fn => cleanups.push(fn), lifetime.signal); }
       catch (error) {
         if (shared.owners.get(next.ctx) === next) shared.owners.delete(next.ctx);
         next.retiring = true;
@@ -39,8 +42,9 @@ export function acquireWindowOwner(ctx, surface, key, mount) {
     return shared.pending;
   }
   if (!shared.owners.has(ctx)) {
-    const owner = {ctx};
+    const owner = { ctx, mount };
     ctx.effect(() => {
+      surface[key] ??= shared;
       shared.owners.set(ctx, owner);
       return () => {
         if (shared.owners.get(ctx) === owner) shared.owners.delete(ctx);

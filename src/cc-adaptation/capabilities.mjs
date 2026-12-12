@@ -32,7 +32,6 @@ export function projectSdkTool(tool, { softYieldEnabled = false, direct = false 
     // is disabled. Never narrow its output just because the call is nested.
     if (softYieldEnabled && output?.oneOf) output = { ...output, oneOf: output.oneOf.filter(branch => branch.properties?.kind?.const !== 'promoted') };
   }
-  description = description.replace('The SDK returns a JSON string containing {content:[...]}; direct calls render those blocks.', 'Returns a JSON string containing {content:[...]}; parse it once.');
   if (direct && ['job_output', 'job_list', 'job_kill', 'runtime_status'].includes(tool.name)) {
     description = tool.name === 'job_output'
       ? 'SDK form of the direct job_output tool: inspect `job.status` and `text`. Nested waits share the program deadline; prefer the direct call when only waiting remains.'
@@ -53,11 +52,38 @@ export function projectExecutionSchemas(schemas, { hideEscalation } = {}) {
   });
 }
 
-export function transportDescription(name, description, known, mode) {
+const companions = {
+  read: ['read_image'], write: ['edit'], glob: ['grep'], job_kill: ['interrupt_agent'],
+  job_list: ['job_output', 'job_kill', 'list_agents'],
+};
+
+export function transportDescription(name, description, known, mode, owned = false) {
+  if (!owned && !isDelegationTool(name)) return description;
+  if (Object.hasOwn(companions, name)) {
+    for (const id of companions[name]) if (!known.has(id) && description.includes('`' + id + '`'))
+      description = description.split('\n').filter(line => !line.includes('`' + id + '`')).join('\n');
+  }
+  if (name === 'job_output') {
+    const fields = known.get(name)?.parameters?.properties ?? {};
+    if (!fields.wait) description = description.split('\n').filter(line => !line.startsWith('Set `wait: true`')).join('\n');
+    else if (!fields.timeout_ms) description = description.replace(' The host caps `timeout_ms` for that wait.', '');
+  }
   if (name === 'ask_user_question' && !known.has('exit_plan_mode')) description = description.replace(/\n\nIn plan mode,[^\n]*/, '');
   if (name === 'todo_write' && !known.has('exit_plan_mode')) description = description.replace(' During plan mode, follow the plan-mode instructions instead.', '');
-  if (mode === 'native' && name === 'recall') description = description.replace('The SDK returns a JSON string containing {content:[...]}; direct calls render those blocks.', 'Results are rendered content blocks.');
-  if (name === 'tool_find') description = description.replace('Native request or PTC SDK', 'tool catalog for the current calling mode');
+  if (name === 'recall') {
+    const fields = known.get(name)?.parameters?.properties ?? {};
+    const supports = kind => fields.search && (!fields.search.enum || fields.search.enum.includes(kind));
+    description = description.split('\n').filter(line => {
+      if (line.startsWith('- asset ')) return fields.asset;
+      if (line.startsWith('- search="original"')) return supports('original');
+      if (line.startsWith('- search="evidence"')) return supports('evidence') && fields.rawRef;
+      if (line.startsWith('- rawRef ')) return fields.rawRef && fields.mode;
+      if (line.startsWith('Pass nextCursor ')) return fields.cursor;
+      if (line.startsWith('In the SDK,')) return mode !== 'native';
+      return true;
+    }).map(line => line.startsWith('In the SDK,') && (!fields.rawRef || !fields.search) ? line.split(' For searches')[0] : line).join('\n');
+  }
+  if (name === 'write' && !known.has('context_view')) description = description.replace(' (or context_view(file=..., view="raw") with partial=false)', '');
   if (isDelegationTool(name) && !description.includes(DELEGATION_RULE)) description = DELEGATION_RULE + ' ' + description;
   return description;
 }
@@ -70,15 +96,25 @@ const headings = {
 };
 export function scopeSectionHeadings(sections) {
   return sections.map(section => {
-    const heading = headings[section.name] ?? (section.name.startsWith('tool:subagent') ? 'Delegated tasks' : undefined);
+    const heading = Object.hasOwn(headings, section.name) ? headings[section.name] : (section.name.startsWith('tool:subagent') ? 'Delegated tasks' : undefined);
     return heading && section.text && !/^#{1,2} /.test(section.text)
       ? { ...section, text: `## ${heading}\n${section.text}` } : section;
   });
 }
 
 export function projectExecutionSections(sections, known) {
+  const ptc = sections.some(section => section.name === 'tools:ptc-only' && section.text);
   return sections.map(section => {
     let text = section.text;
+    if (typeof text !== 'string' || !text) return section;
+    if (section.name.startsWith('tool:subagent') && text.includes('Start independent delegations with')) {
+      const available = ['subagent', 'subagent_fork'].filter(name => known.has(name)).map(name => '`' + name + '`');
+      const advice = available.length
+        ? 'When delegation is authorized, start independent tasks with ' + available.join(' or ')
+          + (ptc ? ' inside `run_code`' : ' in one assistant message') + ' and continue useful work while they run.'
+        : '';
+      text = text.replace('Start independent delegations with `subagent` or `subagent_fork` together in one assistant message and continue useful work while they run.', advice).trimStart();
+    }
     if (section.name.startsWith('tool:subagent') && text.includes('When only waiting for their results remains')) {
       const wait = known.has('wait_agent') ? 'When only results are missing, use wait_agent for event-driven waiting; this is not polling.'
         : 'When only results are missing, yield this execution turn to the host; a child result resumes work. This scheduling yield is not final delivery.';

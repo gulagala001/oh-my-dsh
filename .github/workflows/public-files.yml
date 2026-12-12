@@ -18,3 +18,4 @@ jobs:
           node-version: "24"
       - run: node scripts/check-public-files.mjs
       - run: node scripts/check-docs.mjs
+      - run: node scripts/check-workspace-rules.mjs

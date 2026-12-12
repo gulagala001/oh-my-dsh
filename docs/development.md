@@ -2,6 +2,10 @@
 
 宿主模块工厂保留动态导入的延迟语义，由原组件的 Loader 树在实际调用时解析。Windows 专用原生依赖不能出现在跨平台启动预加载清单中；`scripts/host-factory-imports.mjs` 与对应回归检查同时覆盖会话迁移、工具及计量工厂。
 
+## 本地验证 DSH 0.3.0-alpha.1
+
+保留工作区的旧版 SDK 构建依赖，用于编译兼容模块。先构建需要的独立包和 OMD，再运行 `npm run pack:native -- ../.local/<目录> [仓库名...]`。省略仓库名会处理全部 13 个包。脚本在临时副本中为 Alpha 1 设定运行时依赖和版本，检查入口与资源，主包排除旧宿主替代模块和桌面辅助程序。它不会更新发行清单或发布。下面的发行流程针对旧版构建。
+
 宿主客户端由 `scripts/host-build-contracts.mjs` 通过实际 SDK 解析并校验身份／版本，同时支持 pnpm 与离线平铺布局；原始摘要验证保持，注册结构、样式归属数量与关键替换有歧义即失败。实际归档检查进一步核对源包清单、声明入口、安装补丁与包内文档目标；仅源码提供的文档链接到公开仓库。
 
 运行安装包保留源码、固定 vendor、构建／离线准备与诊断入口；网站图片、站点 HTML／CSS／JS、文档站构建及评测／性能工具只在源码仓库维护，文档插图通过公开资源链接查看。`scripts/package-policy.mjs` 同时校验 npm 清单与实际归档，已接入公开文件 CI、prepack 和交付检查。composer 统计元数据在 `scripts/chat-style-adapter.mjs` 校验上游摘要后由 AST 读取并随 factory 导出，前端直接导入；缺失、重复、未知 ID 或动态顺序会阻止构建，`test/chat-style-adapter.test.mjs` 纳入 core。
@@ -126,7 +130,20 @@ CodeGraph 目录探测与原生 MCP 适配器由运行时的同一个 catalog �
 
 ## 按需测试
 
-专注实现和交付，尽量少做测试。按需做最小构建／启动检查，仅为具体问题或用户明确要求做定点验证（含 CU）。依据用户实际使用反馈改进体验。贡献与发行要点见[贡献说明](../CONTRIBUTING.md)。
+按变更风险选择验证。改了共享入口就覆盖调用它的各条路径，改了交互就用匹配宿主试用。记录失败种子和未覆盖场景。贡献与发行要点见[贡献说明](../CONTRIBUTING.md)。
+
+| 目的 | 在主包运行 |
+| --- | --- |
+| 查功能、SDK 和测试入口 | `node scripts/workspace.mjs <关键词>`，加 `--json` 输出结构化结果 |
+| 列出默认回归 | `node scripts/test-ci.mjs list core`。已完成构建时可用 `node scripts/test-ci.mjs run core --built` 加测构建产物 |
+| 重放属性测试 | `npm run test:properties`，复现时设置报告中的 `OMD_PBT_SEED` |
+| 浏览器交互 | `npm run test:browser`。此项和属性测试需要 Playwright Chromium，可先用 `npx playwright install chromium` 准备 |
+| 跨仓验证 | 各仓准备匹配依赖和构建产物后，运行 `npm run test:workspace-properties`。加 `-- 仓库名` 可只测指定仓库 |
+| 核对历史 | `npm run history:properties -- --unlinked`，可加 `--all` 查看其他本地引用，脚本直接加 `--json` 可输出明细。标题筛选和提交引用只用于追踪，不能衡量 Bug 覆盖率 |
+| 不变量 | `npm run test:proofs`。安装 Z3 或设置 `Z3_BIN`。每条证明先检查前提可满足，再检查否定结论不可满足。结论仅适用于 `test/proofs/` 中的模型 |
+| 性能对照 | `npm run perf:core -- --root <源码目录> --out .local/perf/before.json`。换用待测目录和新输出路径，追加 `--baseline .local/perf/before.json` 核对工作负载和结果摘要，再比较各项耗时 |
+
+源码构建按清单从匹配 SDK 恢复 DSH 输入。`scripts/vendor-inputs.mjs` 优先读取相邻 OpenCU 和 Unharnessed 仓库的固定 Git 对象，缺失时从指定公开提交获取，逐文件校验 SHA-256。离线构建请先备齐这些对象或完整输入，用 `npm_config_offline=true` 禁止回源。`npm run host:check` 和 `npm run vendor:check` 可核验来源。安装包已包含运行所需文件，运行时无需拉取源码。
 
 CU／BU 的长期验证机在独立 OpenCU 源码 checkout 运行 `npm run cu:verify`（默认 `full`），操作、故障重放及覆盖边界见[独立开发说明](https://github.com/gulagala001/opencu/blob/main/DEVELOPMENT.md)。先完成受影响构建并准备匹配的 Playwright Chromium；已生成当前产物时无需重复构建。OMD 同步后，在 OMD checkout 用同一版本的源码验证机检查实际内置副本：
 

@@ -74,9 +74,14 @@ test('real host controls render dock, console jumps and chart portals; resize an
   assert.ok(panel); assert.match(panel.textContent, /用量概览/);
   const anchor = trigger.parentElement;
   anchor.getBoundingClientRect = () => ({ top: 5, bottom: 25, left: 290, right: 310, width: 20, height: 20 });
-  panel.getBoundingClientRect = () => ({ width: 280, height: 250 });
+  let reads = 0;
+  panel.getBoundingClientRect = () => { reads++; return { width: 280, height: 250 }; };
   Object.defineProperties(dom.window, { innerWidth: { value: 320, configurable: true }, innerHeight: { value: 200, configurable: true } });
-  await act(() => dom.window.dispatchEvent(new dom.window.Event('resize')));
+  await act(async () => {
+    for (let i = 0; i < 32; i++) dom.window.dispatchEvent(new dom.window.Event(i % 2 ? 'resize' : 'scroll'));
+    await new Promise(resolve => dom.window.requestAnimationFrame(resolve));
+  });
+  assert.equal(reads, 1, 'a burst of viewport events shares one layout measurement');
   assert.equal(panel.style.left, '28px'); assert.equal(panel.style.top, '12px'); assert.equal(panel.style.maxHeight, '176px');
   await act(() => [...panel.querySelectorAll('button')].find(button => button.textContent.includes('用量概览')).click());
   assert.equal(jumps.length, 1); await finishDismissal();

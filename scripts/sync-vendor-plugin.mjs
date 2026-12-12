@@ -1,4 +1,6 @@
+import { buildVersion, checkBuildPeers } from './host-targets.mjs';
 import { execFileSync } from 'node:child_process';
+import { unpackReport } from './npm-pack.mjs';
 import { createHash } from 'node:crypto';
 import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
@@ -14,19 +16,17 @@ export async function syncVendorPlugin({ id, repository, name, required, revisio
   const source = await realpath(resolve(process.argv[2] || join(root, '..', repository)));
   const pkg = await readJson(join(source, 'package.json'));
   const host = await readJson(join(root, 'package.json'));
-  if (pkg.name !== name || pkg.main !== 'src/index.mjs' || pkg.engines?.dsh !== host.devDependencies['@deepseek-ai/dsh'])
+  const version = buildVersion(pkg);
+  if (pkg.name !== name || pkg.main !== 'src/index.mjs' || !version || version !== host.devDependencies['@deepseek-ai/dsh'])
     throw Error(`Expected ${name} for DSH ${host.devDependencies['@deepseek-ai/dsh']}`);
-  for (const [peer, version] of Object.entries(pkg.peerDependencies ?? {})) {
-    if (peer.startsWith('@deepseek-ai/') && (host.devDependencies?.[peer] ?? host.peerDependencies?.[peer]) !== version)
-      throw Error(`${name} requires matching ${peer} ${version}`);
-  }
+  checkBuildPeers(pkg, host);
 
   const git = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8' }).trim();
   if (revision === 'clean') git('diff', '--exit-code', 'HEAD');
-  const provenance = { schema: 1, package: name, version: pkg.version, host: pkg.engines.dsh, source: '../' + repository };
+  const provenance = { schema: 1, package: name, version: pkg.version, host: version, source: '../' + repository };
   if (revision) provenance.sourceCommit = git('rev-parse', 'HEAD');
   const npm = process.env.OMD_NPM_ENTRY;
-  const [packed] = JSON.parse(execFileSync(npm ? process.execPath : 'npm',
+  const packed = unpackReport(execFileSync(npm ? process.execPath : 'npm',
     [...(npm ? [npm] : []), 'pack', '--json', '--ignore-scripts', '--dry-run'],
     { cwd: source, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
   const paths = packed.files.map(file => file.path).sort();

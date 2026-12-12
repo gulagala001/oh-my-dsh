@@ -41,7 +41,7 @@ test('the built client includes both shared titlebar clearance rules', async () 
 });
 
 test('the vendored host still exposes the titleRow and native drag contract', async () => {
-  const root = new URL('../vendor/dsh/ui-conversation/src/client/skeleton/', import.meta.url);
+  const root = new URL('../.cache/dsh-inputs/ui-conversation/src/client/skeleton/', import.meta.url);
   const css = await readFile(new URL('ConversationRoot.module.css', root), 'utf8');
   const header = await readFile(new URL('ConversationHeader.tsx', root), 'utf8');
   assert.match(css, /\.titleRow\s*\{[^}]*padding-inline-start:\s*max\(0px,\s*calc\(var\(--dsh-frame-leading-clearance,\s*0px\)\s*-\s*20px\)\)/);

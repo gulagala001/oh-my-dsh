@@ -157,8 +157,8 @@
       "source": "src/client/skins/runtime.mjs",
       "license": "MIT",
       "notice": "THIRD_PARTY_NOTICES.md#google-material-expressive-skin-fonts-and-icons",
-      "version": "SHA256:ae2ba11f181429d3b09a98f876d564feca03570e6e6f064d32b5aea3838c9e23",
-      "sourceSha256": "ae2ba11f181429d3b09a98f876d564feca03570e6e6f064d32b5aea3838c9e23",
+      "version": "SHA256:421512c6658e6c1cfb319d4d499a1c03b115957e43d711390ab7e6fb3b86fb41",
+      "sourceSha256": "421512c6658e6c1cfb319d4d499a1c03b115957e43d711390ab7e6fb3b86fb41",
       "group": "products"
     },
     {
@@ -198,7 +198,7 @@
       "license": "MIT",
       "notice": "THIRD_PARTY_NOTICES.md#dsh",
       "version": "0.2.2-rc.5",
-      "sourceSha256": "9520adb5126f7ba4a6f9300c4ddc70e7f71c7467bbcd639947c1549711a4d9b1",
+      "sourceSha256": "e6a5b1802d505b594cbc490fa15040332afc724f515b4111c822c885ba1adeca",
       "group": "sources"
     },
     {
@@ -218,8 +218,8 @@
       "license": "Original upstream rights apply",
       "notice": "vendor/opencu/THIRD_PARTY_NOTICES.md",
       "provenance": "https://github.com/gulagala001/opencu/blob/main/src/client/rea/provenance.json",
-      "version": "SHA256:0b8cc8c918bdb054caf6c3d77ca9007f66ab39fe566c88940bc91eb32a98daf4",
-      "sourceSha256": "0b8cc8c918bdb054caf6c3d77ca9007f66ab39fe566c88940bc91eb32a98daf4",
+      "version": "SHA256:29800d962bd1cfe51e283ff67ba88732f7437f943e3c8c6e11b7a6920e6dc3a1",
+      "sourceSha256": "29800d962bd1cfe51e283ff67ba88732f7437f943e3c8c6e11b7a6920e6dc3a1",
       "group": "sources"
     },
     {

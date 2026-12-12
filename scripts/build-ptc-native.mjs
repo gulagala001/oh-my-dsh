@@ -18,7 +18,8 @@ source = replaceExactly(source, '!nested && name !== RUN_CODE_NAME ?', `!nested 
 source = replaceExactly(source, 'schemas: [projectToolSchema(this.requirePtcTransport(), false)],', `schemas: [projectToolSchema(this.requirePtcTransport(), false), ..._tools.filter(tool => ${controls}.includes(tool.name)).map(tool => projectToolSchema(tool, false))],`, 'PTC control schemas');
 source = replaceExactly(source, 'knownNames: [RUN_CODE_NAME]', `knownNames: [RUN_CODE_NAME, ..._tools.filter(tool => ${controls}.includes(tool.name)).map(tool => tool.name)]`, 'PTC known control names');
 await mkdir(new URL('lib/host/', root), { recursive: true });
-const result = await build({ tsconfigRaw: {}, stdin: { contents: source, resolveDir: dirname(file), sourcefile: 'reviewed-ptc-executor.js' },
+// Anchor the generated source label to the SDK module, independent of the checkout or pnpm store path.
+const result = await build({ absWorkingDir: dirname(file), tsconfigRaw: {}, stdin: { contents: source, resolveDir: dirname(file), sourcefile: 'reviewed-ptc-executor.js' },
   outfile: fileURLToPath(new URL('lib/host/ptc-native.factory.mjs', root)), bundle: true, platform: 'node', format: 'cjs', target: 'node22', packages: 'external', metafile: true,
   banner: { js: 'export function createModule(require) { const module={exports:{}}; const exports=module.exports;' }, footer: { js: 'return module.exports; }' } });
 const deps = [...new Set(Object.values(result.metafile.outputs).flatMap(output => output.imports.filter(x => x.external).map(x => x.path)))];

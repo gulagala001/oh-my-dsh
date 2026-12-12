@@ -1,5 +1,6 @@
 // Rebuild a fixed Intent Assistant distribution for the matching public SDK.
 import { execFileSync } from 'node:child_process';
+import { unpackReport } from './npm-pack.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -110,7 +111,7 @@ Install the fixed package through Plugins on DSH **${hostVersion}**. Keep existi
 
 [安装与使用 / Installation and usage](README.md)
 `);
-    const packed = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', output], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))[0];
+    const packed = unpackReport(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', output], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
     const file = join(output, packed.filename);
     const publicFiles = new Set(['LICENSE', 'UPSTREAM.json', 'package.json', 'cordis.patch.yml', 'README.md', 'COMPATIBILITY.md', 'CHANGELOG.md', 'lib/host.mjs', 'lib/client.js']);
     const members = execFileSync('tar', ['-tzf', file], { encoding: 'utf8' }).trim().split('\n');

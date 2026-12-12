@@ -1,3 +1,4 @@
+import { ownerRejection } from './owner-request.mjs';
 import { leaseComponent } from './component-lease.mjs';
 import { Context, Service } from '@deepseek-ai/cordis';
 import { homedir } from 'node:os';
@@ -35,8 +36,8 @@ export class DeepSeekWorkbench extends Service {
       void saveAccountProbe(scope.deepseekAccount, resolve(process.env.DSH_HOME || resolve(homedir(), '.dsh'), 'deepseek-workbench'));
     });
     this.importer = new ConversationImporter({ ctx, directory: resolve(directory, 'imports') });
-    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/deepseek-workbench/api', handler: async (req, res) => {
-      const denied = ctx.connection.requestRejection(req);
+    ctx.effect(() => ctx.webServer.register({ kind: 'prefix', path: '/deepseek-workbench/api', handler: async (req, res, peer) => {
+      const denied = ownerRejection(ctx.connection, req, peer);
       if (denied !== undefined) { res.writeHead(denied); res.end(); return; }
       const path = new URL(req.url, 'http://localhost').pathname;
       try {
@@ -89,6 +90,6 @@ const ownership = Symbol.for('dsh.deepseek-workbench.backend');
 const component = { name: 'deepseek-workbench-service', inject, apply(scope) { new DeepSeekWorkbench(scope); } };
 
 export function apply(ctx) {
-  ctx.root[Context.isolate].deepseekWorkbench ??= Symbol('deepseekWorkbench');
+  (ctx[Symbol.for('cordis.root')] ?? ctx.root)[Context.isolate].deepseekWorkbench ??= Symbol('deepseekWorkbench');
   return leaseComponent(ctx, ownership, ctx[Context.isolate].deepseekWorkbench, component);
 }

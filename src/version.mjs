@@ -8,29 +8,43 @@ export const UPDATE_SOURCES = Object.freeze([
 export const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const RETRY_INTERVAL_MS = 5 * 60 * 1000, MANUAL_GAP_MS = 30000, MAX_BYTES = 256 * 1024;
 
-export function parseVersion(value) {
+// The same versions are compared throughout a feed sort and every status
+// refresh. Retain only bounded, validated internal records. No array escapes.
+const parsed = new Map();
+function versionInfo(value) {
+  const cached = parsed.get(value);
+  if (cached) return cached;
   if (typeof value !== 'string' || value.length > 128) throw Error('Invalid version');
   const m = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/.exec(value);
   if (!m) throw Error('Invalid version');
   const pre = m[4]?.split('.') || [];
   if (pre.some(x => /^\d+$/.test(x) && x.length > 1 && x.startsWith('0'))) throw Error('Invalid prerelease');
-  return { core: m.slice(1, 4).map(BigInt), pre };
+  const record = { core: m.slice(1, 4).map(BigInt), pre, rank: pre.map(part => /^\d+$/.test(part) ? BigInt(part) : part) };
+  record.aligned = decodeAlignment(record);
+  if (parsed.size >= 2048) parsed.delete(parsed.keys().next().value);
+  parsed.set(value, record);
+  return record;
+}
+export function parseVersion(value) {
+  const { core, pre } = versionInfo(value);
+  return { core: [...core], pre: [...pre] };
 }
 export function compareVersions(a, b) {
-  const x = parseVersion(a), y = parseVersion(b), cmp = (u, v) => u < v ? -1 : u > v ? 1 : 0;
+  const x = versionInfo(a), y = versionInfo(b), cmp = (u, v) => u < v ? -1 : u > v ? 1 : 0;
   for (let i = 0; i < 3; i++) { const c = cmp(x.core[i], y.core[i]); if (c) return c; }
   if (!x.pre.length || !y.pre.length) return cmp(!x.pre.length, !y.pre.length);
   for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
-    const u = x.pre[i], v = y.pre[i];
+    const u = x.rank[i], v = y.rank[i];
     if (u === undefined || v === undefined) return cmp(u !== undefined, v !== undefined);
-    const un = /^\d+$/.test(u), vn = /^\d+$/.test(v);
-    const c = un && vn ? cmp(BigInt(u), BigInt(v)) : un !== vn ? (un ? -1 : 1) : cmp(u, v);
+    const un = typeof u === 'bigint', vn = typeof v === 'bigint';
+    const c = un === vn ? cmp(u, v) : un ? -1 : 1;
     if (c) return c;
   }
   return 0;
 }
-function alignedRelease(version) {
-  const parsed = parseVersion(version), parts = [...parsed.pre];
+const alignedRelease = version => versionInfo(version).aligned;
+function decodeAlignment(parsed) {
+  const parts = [...parsed.pre];
   let patch;
   const marker = parts.lastIndexOf('omd');
   if (marker >= 0 && parts.length - marker === 4 && parts.slice(marker + 1).every(x => /^(0|[1-9]\d*)$/.test(x))) {
@@ -44,6 +58,7 @@ function alignedRelease(version) {
   } else return null;
   return { host: parsed.core.join('.') + (parts.length ? '-' + parts.join('.') : ''), patch: BigInt(patch), preview: parts.length > 0 };
 }
+export const releaseProductVersion = version => alignedRelease(version)?.omd ?? null;
 export const releaseHostVersion = version => alignedRelease(version)?.host || null;
 export function updateHostRequirement(currentVersion, targetVersion, hostVersion = releaseHostVersion(currentVersion)) {
   const required = releaseHostVersion(targetVersion);
@@ -51,8 +66,8 @@ export function updateHostRequirement(currentVersion, targetVersion, hostVersion
     ? { hostVersion, requiredHostVersion: required } : null;
 }
 const releaseIsPreview = (version, policy) => policy === 'dsh-aligned'
-  ? (alignedRelease(version)?.preview ?? parseVersion(version).pre.length > 0)
-  : parseVersion(version).pre.length > 0;
+  ? (alignedRelease(version)?.preview ?? versionInfo(version).pre.length > 0)
+  : versionInfo(version).pre.length > 0;
 // OMD's historical 1.3.0-alpha.N series predates the DSH-aligned release
 // numbering. Reserve that archived series only; general SemVer stays unchanged.
 const legacyPreview = version => /^v?1\.3\.0-alpha\.\d+(?:\+[^ ]+)?$/.test(version);
@@ -60,21 +75,24 @@ const legacyPreview = version => /^v?1\.3\.0-alpha\.\d+(?:\+[^ ]+)?$/.test(versi
 // at 0.1.7-rc.2.1. Only release-feed ordering crosses this numbering boundary.
 const retiredIndependentVersions = new Set(['0.2.0', '0.2.1', '0.2.2', '0.3.0']);
 const retiredIndependent = version => {
-  const parsed = parseVersion(version);
+  const parsed = versionInfo(version);
   return !alignedRelease(version) && !parsed.pre.length && retiredIndependentVersions.has(parsed.core.join('.'));
 };
-const legacyIndependent = version => !alignedRelease(version) && parseVersion(version).core[0] === 1n && compareVersions(version, '1.7.4') <= 0;
+const legacyIndependent = version => !alignedRelease(version) && versionInfo(version).core[0] === 1n && compareVersions(version, '1.7.4') <= 0;
 const hostBound = version => alignedRelease(version) !== null
   ? compareVersions(alignedRelease(version).host, '0.1.7-rc.2') >= 0
-  : !retiredIndependent(version) && parseVersion(version).core[0] === 0n && compareVersions(version, '0.1.7-rc.2.1') >= 0;
+  : !retiredIndependent(version) && versionInfo(version).core[0] === 0n && compareVersions(version, '0.1.7-rc.2.1') >= 0;
 // These are historical numbering transitions, not supported-host boundaries.
 // Compare one family key before host/revision keys so archived formats cannot
 // create a comparison cycle or turn a migration into an older release.
 function releaseEra(version, aligned) {
+  return versionInfo(version).era ??= classifyEra(version, aligned);
+}
+function classifyEra(version, aligned) {
   if (legacyPreview(version)) return 0;
   if (aligned) return compareVersions(aligned.host, '0.1.7-rc.2') < 0 ? 1
     : compareVersions(aligned.host, '0.2.0-rc.2') < 0 ? 3 : 5;
-  const parsed = parseVersion(version);
+  const parsed = versionInfo(version);
   if (legacyIndependent(version)) return 2;
   if (parsed.core[0] === 0n) return parsed.core[1] < 2n
     ? compareVersions(version, '0.1.7-rc.2') < 0 ? 1 : 3
@@ -103,7 +121,7 @@ export function validateManifest(value) {
   const policy = value.versionPolicy;
   const identities = new Set();
   const releases = value.releases.map(r => {
-    const parsed = parseVersion(r.version);
+    const parsed = versionInfo(r.version);
     const identity = parsed.core.join('.') + (parsed.pre.length ? '-' + parsed.pre.join('.') : '');
     if (identities.has(identity)) throw Error('Duplicate release version');
     identities.add(identity);
@@ -128,12 +146,19 @@ export function versionStatus(currentVersion, manifest, { hostVersion, includeUn
   const installed = alignedRelease(currentVersion);
   const productCompare = (a, b) => {
     const left = alignedRelease(a), right = alignedRelease(b);
-    return left?.omd && right?.omd ? compareVersions(left.omd, right.omd) : compare(a, b);
+    if (left?.omd && right?.omd) return compareVersions(left.omd, right.omd);
+    // Interleaving host-sorted patches and feature-sorted releases can give
+    // A > B > C > A. All archived numbering stays below modern features.
+    if (installed?.omd && (left?.omd || right?.omd)) {
+      if (left?.omd) return releaseEra(b, right) > 5 ? -1 : 1;
+      return releaseEra(a, left) > 5 ? 1 : -1;
+    }
+    return compare(a, b);
   };
   const byPreference = (left, right) => productCompare(right.version, left.version)
     || Number(releaseHostVersion(right.version) === hostVersion) - Number(releaseHostVersion(left.version) === hostVersion)
     || compare(right.version, left.version);
-  const eligible = installed?.omd ? [...channel].sort(byPreference)
+  const eligible = installed?.omd ? channel.sort(byPreference)
     : hostVersion ? channel.filter(row => releaseHostVersion(row.version) === hostVersion) : channel;
   const updates = eligible.filter(r => productCompare(r.version, currentVersion) > 0);
   return { currentVersion, latestVersion: eligible[0]?.version || null,
@@ -161,16 +186,17 @@ const BUNDLED_MANIFEST = validateManifest(JSON.parse(readFileSync(new URL('../re
 export function createVersionService({ currentVersion = INSTALLED_VERSION, bundledManifest = BUNDLED_MANIFEST,
   hostVersion = releaseHostVersion(currentVersion), includeUnpublished = false,
   fetchImpl = globalThis.fetch, now = Date.now, timeoutMs = 3000 } = {}) {
-  parseVersion(currentVersion);
+  versionInfo(currentVersion);
   let cached = null, checkedAt = null, lastAttemptAt = null, nextCheckAt = 0, error = null, pending = null;
   const shutdown = new AbortController();
-  const bundledRelease = bundledManifest.releases.find(r => compareVersions(r.version, currentVersion) === 0) || null;
+  const copy = row => row && { ...row, notes: [...(row.notes ?? [])] };
+  const bundledRelease = copy(bundledManifest.releases.find(r => compareVersions(r.version, currentVersion) === 0) ?? null);
   const localCandidates = new Set(bundledManifest.releases.filter(r => r.unpublished === true).map(r => r.version.replace(/^v/, '').split('+')[0]));
   const snapshot = () => {
-    const status = cached ? versionStatus(currentVersion, cached, { hostVersion, includeUnpublished }) : {
+    const status = cached ?? {
       currentVersion, latestVersion: null, status: 'unknown', severity: 'none', releases: [],
     };
-    return { ...status, currentRelease: status.currentRelease ?? bundledRelease,
+    return { ...status, releases: status.releases.map(copy), currentRelease: copy(status.currentRelease ?? bundledRelease),
       checkedAt, lastAttemptAt, nextCheckAt, stale: Boolean(error && cached), error,
       releaseNotesUrl: RELEASE_NOTES_URL };
   };
@@ -191,7 +217,8 @@ export function createVersionService({ currentVersion = INSTALLED_VERSION, bundl
           manifest.releases = manifest.releases.map(row => row.unpublished === undefined
             && localCandidates.has(row.version.replace(/^v/, '').split('+')[0]) ? { ...row, unpublished: true } : row);
           shutdown.signal.throwIfAborted();
-          cached = manifest; checkedAt = now(); nextCheckAt = checkedAt + CHECK_INTERVAL_MS; error = null;
+          cached = versionStatus(currentVersion, manifest, { hostVersion, includeUnpublished });
+          checkedAt = now(); nextCheckAt = checkedAt + CHECK_INTERVAL_MS; error = null;
           return snapshot();
         } catch {
           if (shutdown.signal.aborted) return snapshot();

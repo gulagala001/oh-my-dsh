@@ -75,11 +75,11 @@
     "cordis.patch.yml": "30b5e334164a77a876970f8bd37e4e9c7de8758cea229fb21bdfbe315ff644e7",
     "docs/structure.json": "a5d064a2a92042fed698100b505898deb67088957ff51f17160c2bd03519ea0c",
     "icon.svg": "8bf82dc3958d7e0d0c0a4282c4bfa26806c81a5cfe7156e23961e558087fb60f",
-    "index.js": "2a874f8a30fbb8a1ed59138031769e5e4343fd33b83b6274637447e3ac231ad4",
-    "lib/bridges.js": "2c91945685e3e35064fcfa216886443c6b5002b708059a8c7322ef04d473b381",
+    "index.js": "bf2f1bd8faaaacb7e3640411ec9e4d17eed92772b14da0c80f132d4cf765fa07",
+    "lib/bridges.js": "b4aadf76c384d1cce4d9994615b332a7fede65596490ccabd5ad142d90180c0c",
     "lib/goals.js": "8551aef8decf7154f3c9bc91a94325842cdfe99e95d3894ae9877e831b716050",
     "lib/kernel.js": "10e4a5f9ca1b45ea66ff7b68a46a33529daf6ad8148bec70b4efeded3906fa73",
-    "lib/notifications.js": "8ea1a301cf5abe560f50907b79ba6bb2cfa96d3c8e4925a84da3c7c5880bc79c",
+    "lib/notifications.js": "e54ced2d64f787ced8cc9970ffea1d017bc4bf3f09fd165d32452f02745e1a18",
     "lib/shell.js": "26418fb5652ce936846576c75509a931c3b7f1fefbc9e98d742ab3c14b1fb8c7",
     "lib/snapshots.js": "f265138fec8c6b2b0de5e16d62947efe65a6d5ed79643448fdb10950b9aa9dc6",
     "locale/en.json": "dc9993c3daf0b03779892f71e2c4a0742aece9932e51c22f08c912c89faf888b",
@@ -129,6 +129,15 @@
     {
       "file": "THIRD_PARTY_NOTICES.md",
       "reason": "Document OMD integration adaptations."
+    },
+    {
+      "file": "lib/bridges.js",
+      "reason": "Read the active DSH tool registry and preserve original definition identity."
+    },
+    {
+      "file": "lib/notifications.js",
+      "baseSha256": "8ea1a301cf5abe560f50907b79ba6bb2cfa96d3c8e4925a84da3c7c5880bc79c",
+      "reason": "Index staged deliveries and message ownership, preserving non-text and edited input on cold cleanup."
     }
   ],
   "sourceCommit": "00a1013c15d5daf29a4f9ee287c297919525ed3e"

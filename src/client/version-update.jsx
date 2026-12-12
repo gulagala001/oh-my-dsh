@@ -1,13 +1,15 @@
+import { api } from './api.mjs';
 import React from 'react';
 import { Button } from './native-controls.jsx';
 import { usePollingAction } from './use-polling-action.mjs';
 
 async function updateApi(version, signal) {
-  const response = await fetch('oh-my-dsh/api/version-update', version === undefined ? { signal, cache: 'no-store' }
-    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ version }) });
-  if (response.status === 404) throw Error('更新服务尚未加载，请重启 DSH 后重试。');
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error || `更新请求失败（HTTP ${response.status}）`);
+  let data;
+  try { data = await api('/version-update', version === undefined ? undefined : { version }, signal, { cache: 'no-store' }); }
+  catch (error) {
+    if (error?.statusCode === 404) throw Error('更新服务尚未加载，请重启 DSH 后重试。');
+    throw error;
+  }
   if (!['idle', 'checking', 'decision', 'installing', 'applying', 'restart-required', 'cancelled', 'failed'].includes(data.phase)) throw Error('无法读取更新状态，请稍后重试。');
   return data;
 }

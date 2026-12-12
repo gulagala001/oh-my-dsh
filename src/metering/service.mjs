@@ -1,4 +1,4 @@
-import { appendPluginRecord,canonicalHeader } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord, canonicalHeader } from '../session-api.mjs';
 import { createRouteStamps } from './route-stamp.mjs';
 import { receiptStream, USAGE_OWNER } from './stream.mjs';
 import { Service } from '@deepseek-ai/cordis';

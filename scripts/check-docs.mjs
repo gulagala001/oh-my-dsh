@@ -65,6 +65,10 @@ const assert = (condition, message) => { if (!condition) errors.push(message); }
 const inventoryRoot = pkg.name === 'opencu' && process.env.OPENCU_SOURCE_ROOT || root;
 const gitFiles = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: inventoryRoot, encoding: 'utf8' }).split('\0').filter(Boolean);
 const publicDoc = file => /\.md$/i.test(file) && !/^(?:vendor|src|test|tests|skills|plugins|\.github)\//.test(file);
+const bannedDoc = file => /^(?:plugins\/[^/]+\/)?docs\/(?:releases|documentation)\.md$/i.test(file);
+for (const file of gitFiles.filter(bannedDoc)) {
+  if (existsSync(resolve(root, file))) errors.push(`Forbidden retired documentation page: ${file}`);
+}
 const files = [...new Set(gitFiles.filter(publicDoc))].filter(file => existsSync(resolve(root, file))).sort();
 const roles = new Set(['home', 'index', 'guide', 'development', 'sources', 'release', 'redirect']);
 const documents = config.documents || [];

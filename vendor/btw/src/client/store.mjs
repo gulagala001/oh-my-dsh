@@ -32,23 +32,26 @@ export class SideChatStore {
   mount(id, owner) {
     if (this.disposed) return () => {};
     let owners = this.owners.get(id);
-    if (!owners) this.owners.set(id, owners = new Set());
-    owners.add(owner);
+    if (!owners) this.owners.set(id, owners = new Map());
+    const registration = {};
+    owners.set(owner, registration);
     return () => {
+      if (owners.get(owner) !== registration || this.owners.get(id) !== owners) return;
       owners.delete(owner);
-      if (this.active?.owner === owner) this.close();
       if (!owners.size) this.owners.delete(id);
+      if (this.active?.id === id && this.active.owner === owner) this.close();
     };
   }
   open(id, owner) {
     if (this.disposed) return;
-    this.active = { id, owner: owner ?? this.owners.get(id)?.values().next().value };
+    this.active = { id, owner: owner ?? this.owners.get(id)?.keys().next().value };
     this.emit();
   }
   close() { this.active = null; this.emit(); }
   isBusy(id) { return this.running.has(id); }
   select(id, selected) {
-    this.update(id, { selected: Math.max(0, Math.min(selected, this.get(id).entries.length - 1)) });
+    const { entries } = this.get(id);
+    if (entries.length && Number.isInteger(selected)) this.update(id, { selected: Math.max(0, Math.min(selected, entries.length - 1)) });
   }
   stop(id) { this.running.get(id)?.abort(Error('已停止旁聊')); }
   async ask(id, rawQuestion) {
@@ -100,23 +103,27 @@ export class SideChatStore {
     // pending read, including when a transport wrapper does not forward abort.
     const cancel = () => { void reader.cancel().catch(() => {}); };
     let buffer = '', answer = '', finished = false, thinking = false;
+    // One network read can contain hundreds of synchronous deltas. Publish
+    // one coherent view per read, including any text preceding a failure.
+    let changes;
+    const stage = update => Object.assign(changes ??= {}, update);
     const accept = line => {
       if (!line.trim()) return;
       const event = JSON.parse(line);
       if (event.type === 'text') {
         answer += event.text;
         if (answer.length > MAX_ANSWER) throw Error('回答超过长度上限');
-        this.patch(id, entryId, { answer, thinking: false });
+        stage({ answer, thinking: false });
       } else if (event.type === 'meta') {
-        this.patch(id, entryId, { provider: event.provider, model: event.model });
+        stage({ provider: event.provider, model: event.model });
       } else if (event.type === 'usage') {
-        this.patch(id, entryId, { usage: event.usage });
+        stage({ usage: event.usage });
       } else if (event.type === 'thinking' && !thinking && !answer) {
         thinking = true;
-        this.patch(id, entryId, { thinking: true });
+        stage({ thinking: true });
       } else if (event.type === 'done') {
         finished = true;
-        this.patch(id, entryId, { status: 'done', truncated: !!event.truncated, thinking: false });
+        stage({ status: 'done', truncated: !!event.truncated, thinking: false });
       } else if (event.type === 'error') throw Error(event.error || '旁聊请求失败');
     };
     try {
@@ -126,22 +133,25 @@ export class SideChatStore {
       while (!finished) {
         const { value, done } = await reader.read();
         controller.signal.throwIfAborted();
-        buffer += decoder.decode(value, { stream: !done });
-        let newline;
-        while (!finished && (newline = buffer.indexOf('\n')) >= 0) {
-          accept(buffer.slice(0, newline));
-          buffer = buffer.slice(newline + 1);
+        const text = decoder.decode(value, { stream: !done });
+        let offset = 0, newline;
+        while (!finished && (newline = text.indexOf('\n', offset)) >= 0) {
+          accept(buffer + text.slice(offset, newline));
+          buffer = '';
+          offset = newline + 1;
         }
+        if (!finished) buffer += text.slice(offset);
         // The server emits done only after the model iterator has closed.
         // Transport EOF (or anything after the terminal event) is not a
         // second authority for whether this answer completed.
         if (finished) break;
         if (buffer.length > 256000) throw Error('旁聊响应格式无效');
-        if (done) { if (!finished && buffer.trim()) accept(buffer); break; }
+        if (done) { if (buffer.trim()) accept(buffer); break; }
+        if (changes) { this.patch(id, entryId, changes); changes = null; }
       }
       if (!finished) throw Error('连接提前结束，回答可能不完整');
     } catch (error) {
-      this.patch(id, entryId, {
+      stage({
         status: controller.signal.aborted ? 'stopped' : 'error',
         error: controller.signal.aborted ? '已停止旁聊' : error.message,
         thinking: false,
@@ -150,7 +160,8 @@ export class SideChatStore {
       controller.signal.removeEventListener('abort', cancel);
       controller.abort();
       if (this.running.get(id) === controller) this.running.delete(id);
-      this.update(id, {});
+      if (changes) this.patch(id, entryId, changes);
+      else this.update(id, {});
       if (reader) {
         const cleanup = reader.cancel();
         reader.releaseLock();

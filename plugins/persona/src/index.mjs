@@ -1,3 +1,4 @@
+import { ownerRejection } from './owner-request.mjs';
 import { retireEntry } from './shared/retirement.mjs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -10,7 +11,7 @@ export const name = 'dsh-persona-plugin';
 export const inject = ['sessions', 'sessionProjections'];
 const roots = globalThis[Symbol.for('dsh-persona-plugin.server.v1')] ??= new WeakMap();
 export const API = '/api/dsh-persona';
-export const personaService = ctx => roots.get(ctx.root)?.service;
+export const personaService = ctx => roots.get((ctx[Symbol.for('cordis.root')] ?? ctx.root))?.service;
 const send = (res, status, value) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(value));
@@ -31,7 +32,7 @@ async function target(ctx, id) {
   return { found: true, inspection };
 }
 export function acquirePersona(ctx, { legacy } = {}) {
-  const root = ctx.root;
+  const root = (ctx[Symbol.for('cordis.root')] ?? ctx.root);
   let entry = roots.get(root);
   if (entry?.retryRetirement || entry?.retiring) return (entry.retryRetirement?.() ?? entry.retiring).then(() => {
     ctx.fiber?.assertActive();
@@ -94,8 +95,8 @@ export function acquirePersona(ctx, { legacy } = {}) {
     entry = { service, leases: new Set(), offCreated, offSession, offDisposed }; roots.set(root, entry);
     entry.unprovide = root.provide('dshPersona', service);
     entry.offPrompt = root.on('system-prompt/assemble', async (_initial, context, next) => applyPersonality(await next(), context, service), { global: true, prepend: true });
-    entry.api = root.inject(['webServer', 'connection'], scope => scope.effect(() => scope.webServer.register({ kind: 'prefix', path: API, async handler(req, res) {
-      const denied = scope.connection.requestRejection(req);
+    entry.api = root.inject(['webServer', 'connection'], scope => scope.effect(() => scope.webServer.register({ kind: 'prefix', path: API, async handler(req, res, peer) {
+      const denied = ownerRejection(scope.connection, req, peer);
       if (denied !== undefined) { res.writeHead(denied); res.end(); return; }
       try {
         const url = new URL(req.url, 'http://localhost');

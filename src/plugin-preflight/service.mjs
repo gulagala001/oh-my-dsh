@@ -258,8 +258,8 @@ export function mountPluginPreflight(ctx, hub, progress) {
       void sweep(service.directory).catch(error => scope.logger.warn('预检临时目录清理未完成：%s', error.message));
       return () => { for (const close of [...streams]) close(); return service.close(); };
     });
-    scope.effect(() => scope.webServer.register({ kind: 'prefix', path: '/oh-my-dsh/plugin-preflight', async handler(req, res) {
-      if (rejectUntrusted(scope, req, res)) return;
+    scope.effect(() => scope.webServer.register({ kind: 'prefix', path: '/oh-my-dsh/plugin-preflight', async handler(req, res, peer) {
+      if (rejectUntrusted(scope, req, res, peer)) return;
       const url = new URL(req.url, 'http://localhost');
       try {
         if (url.pathname === '/oh-my-dsh/plugin-preflight/events' && req.method === 'GET') {

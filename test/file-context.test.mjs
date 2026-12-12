@@ -1,21 +1,10 @@
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
-import { build } from 'esbuild';
-import { JSDOM } from 'jsdom';
-import React, { act, useContext, useSyncExternalStore } from 'react';
+import { act } from 'react';
 import { absolutePath, directoryAt, resolveFilePath, fileImageUrl } from '../src/file-paths.mjs';
 import { installOverviewProjection } from '../src/session-overview-projection.mjs';
+import { fixture } from './helpers/file-context.mjs';
 
-const require = createRequire(import.meta.url);
-const compiled = await build({ entryPoints: [fileURLToPath(new URL('../src/client/file-context.jsx', import.meta.url))],
-  bundle: true, write: false, platform: 'node', format: 'cjs', packages: 'external' });
-const store = value => {
-  const listeners = new Set();
-  return { getSnapshot: () => value, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    set(next) { value = next; for (const fn of listeners) fn(); } };
-};
 const changed = (seq, cwd) => ({ type: 'working-directory/change', seq, data: { cwd } });
 
 test('full-log directory checkpoints and outputs retain their original locations across switches and forks', () => {
@@ -55,70 +44,6 @@ test('paths preserve absolute targets, platform spelling, encoding and native me
   assert.equal(fileImageUrl('http://localhost/', '//server/share.png'), undefined);
   assert.equal(fileImageUrl('http://localhost/', '/bad\0.png'), undefined);
 });
-
-async function fixture(t) {
-  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/base/' });
-  const globals = new Map(['window', 'document', 'IS_REACT_ACT_ENVIRONMENT'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-  Object.assign(globalThis, { window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true });
-  const MarkdownContext = React.createContext(null), module = { exports: {} };
-  new Function('require', 'module', 'exports', compiled.outputFiles[0].text)(name => name === '@deepseek-ai/dsh-client-ui-primitives'
-    ? { MarkdownDelegateProvider: ({ children, ...props }) => React.createElement(MarkdownContext.Provider, { value: props }, children) }
-    : require(name), module, module.exports);
-  const cleanups = [], ledgers = new Map(), subscriptions = new Map();
-  const slots = {
-    entries: name => ledgers.get(name) ?? [], entriesOfSlot: name => (ledgers.get(name) ?? []).filter(entry => !entry.options.priority),
-    subscribe(name, fn) { const set = subscriptions.get(name) ?? new Set(); subscriptions.set(name, set); set.add(fn); return () => set.delete(fn); },
-    register(options, component) {
-      const rows = ledgers.get(options.name) ?? []; ledgers.set(options.name, rows);
-      const entry = { options, component }; rows.push(entry); subscriptions.get(options.name)?.forEach(fn => fn());
-      return () => { rows.splice(rows.indexOf(entry), 1); subscriptions.get(options.name)?.forEach(fn => fn()); };
-    },
-  };
-  const identity = store({ byId: { one: { cwd: '/chat' }, two: { cwd: '/other' } } });
-  const projections = store({ workingDirectory: '/chat/named', omdOverview: { directories: [{ seq: -1, cwd: '/chat' }, { seq: 3, cwd: '/chat/named' }] } });
-  const calls = [], refs = [], errors = [], nativeOpen = (path, options) => { calls.push({ path, options }); return Promise.resolve(); };
-  const originalReference = function(source, ref) { refs.push({ source, ...ref }); return true; };
-  const controller = { openReference: originalReference };
-  const binding = { ctx: {}, session: { projections: { faceOf: key => ({ getSnapshot: () => projections.getSnapshot()[key] }) } } };
-  const composers = store(2);
-  const ctx = { slots, effect(fn) { const off = fn(); if (typeof off === 'function') cleanups.push(off); },
-    sessions: { list: identity, binding: () => binding }, get: name => name === 'inputTriggers' ? { sessionOf: () => controller } : undefined };
-  const standard = { sessionId: 'one',
-    useSessions: select => select(useSyncExternalStore(identity.subscribe, identity.getSnapshot)),
-    useProjection: (key, select = value => value) => select(useSyncExternalStore(projections.subscribe, projections.getSnapshot)[key]),
-    t: key => key, openExternalLink: url => calls.push({ external: url }) };
-  let view, node, markdown;
-  const refEntry = slots.register({ name: 'conversation.user.text.node', key: 'file' }, props => React.createElement('button', { id: 'ref', onClick: () => props.openFile('reference.txt') }, 'reference'));
-  slots.register({ name: 'conversation.chat.node', key: 'assistant-step' }, props => {
-    node = props; markdown = useContext(MarkdownContext);
-    const Ref = slots.entries('conversation.user.text.node')[0].component;
-    return React.createElement(React.Fragment, null,
-      React.createElement('img', { id: 'image', src: markdown.fileImages.resolve('preview #1.png') }),
-      React.createElement(Ref, { ...standard, openFile: () => { throw Error('wrong reference opener'); } }));
-  });
-  slots.register({ name: 'conversation.composer.bar' }, () => null);
-  slots.register({ name: 'conversation.view', id: 'chat' }, props => {
-    view = props;
-    const count = useSyncExternalStore(composers.subscribe, composers.getSnapshot);
-    const Node = slots.entries('conversation.chat.node')[0].component;
-    const Composer = slots.entries('conversation.composer.bar')[0].component;
-    // The pinned native ChatView catches opener failures and owns its dialog.
-    const openFile = (path, options) => Promise.resolve(props.openFile(path, options)).catch(error => errors.push(error.message));
-    return React.createElement(React.Fragment, null,
-      React.createElement(Node, { ...standard, openFile, node: { anchorSeq: 5 } }),
-      ...Array.from({ length: count }, (_, index) => React.createElement(Composer, { ...standard, key: index })));
-  });
-  module.exports.applyFileContext(ctx);
-  const View = slots.entries('conversation.view')[0].component;
-  const { createRoot } = await import('react-dom/client'); const root = createRoot(document.getElementById('root'));
-  t.after(async () => {
-    await act(() => root.unmount()); for (const off of cleanups.reverse()) off();
-    assert.equal(controller.openReference, originalReference);
-    dom.window.close(); for (const [key, descriptor] of globals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }
-  });
-  await act(() => root.render(React.createElement(View, { ...standard, openFile: nativeOpen })));
-  return { calls, refs, errors, identity, projections, controller, composers, originalReference, get view() { return view; }, get node() { return node; }, get markdown() { return markdown; }, dom };
-}
 
 test('inline image, click, @file and composer use their owners without changing session identity', async t => {
   const f = await fixture(t);

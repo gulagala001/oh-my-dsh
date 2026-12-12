@@ -1,3 +1,4 @@
+import { ownerRejection } from './owner-request.mjs';
 import {mkdir,unlink} from 'node:fs/promises';
 import {atomic,lease,isLockFailure} from './store.mjs';
 import {randomUUID} from 'node:crypto';
@@ -36,7 +37,7 @@ export async function install(ctx,config={}) {
   const maintenance=engine.maintenance=new Maintenance(engine,ownerFile,config);
   maintenance.schedule();
   ctx.effect(()=>()=>maintenance.dispose());
-  ctx.effect(()=>{const key=Symbol.for('dsh-rewind-plus.engine');ctx.root[key]=engine;return()=>{if(ctx.root[key]===engine)delete ctx.root[key];};});
+  ctx.effect(()=>{const key=Symbol.for('dsh-rewind-plus.engine');(ctx[Symbol.for('cordis.root')] ?? ctx.root)[key]=engine;return()=>{if((ctx[Symbol.for('cordis.root')] ?? ctx.root)[key]===engine)delete (ctx[Symbol.for('cordis.root')] ?? ctx.root)[key];};});
   ctx.on('agent/pre-step',(payload,next)=>engine.preStep(payload,next),{prepend:true});
   ctx.on('session/event',(session,event)=>engine.finish(session,event));
   ctx.on('agent/inbox/discarded',({agent,message})=>{
@@ -49,8 +50,8 @@ export async function install(ctx,config={}) {
   },{prepend:true});
   ctx.effect(()=>()=>{clearTimeout(engine.planTimer);engine.plans.clear();for(const [id,op]of engine.operations){clearTimeout(op.claimTimer);const agent=ctx.agents.get(id);agent?.inbox.remove(op.marker);agent?.cancel({kind:'user'},{keepInbox:true});op.reject(Error('撤回插件已卸载；未完成操作的备份已保留'));}engine.operations.clear();});
   const operations=['state','candidates','preview','apply','undo-preview','undo','stop','recover','ack','attachment'];
-  for(const operation of operations)ctx.effect(()=>ctx.webServer.register({kind:'exact',path:`/api/dsh-rewind/${operation}`,handler:async(req,res)=>{
-    const rejection=ctx.connection.requestRejection(req);if(rejection!==undefined){res.writeHead(rejection);res.end();return;}
+  for(const operation of operations)ctx.effect(()=>ctx.webServer.register({kind:'exact',path:`/api/dsh-rewind/${operation}`,handler:async(req, res, peer)=>{
+    const rejection=ownerRejection(ctx.connection, req, peer);if(rejection!==undefined){res.writeHead(rejection);res.end();return;}
     if(req.method!=='POST'){send(res,405,{error:'POST required'});return;}
     try{await maintenance.run(async()=>{
       const data=await body(req),id=data.sessionId;

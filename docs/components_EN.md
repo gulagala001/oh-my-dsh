@@ -75,7 +75,7 @@ Side chats, local history, follow-ups and independent cancellation. Bundled side
 
 Themes, colors, backgrounds, fonts and appearance management. Independent product sharing appearance source with OMD.
 
-- Pinned source / version: [SHA256:ae2ba11f181429d3b09a98f876d564feca03570e6e6f064d32b5aea3838c9e23](https://github.com/gulagala001/oh-my-dsh/blob/main/src/client/skins/runtime.mjs)
+- Pinned source / version: [SHA256:421512c6658e6c1cfb319d4d499a1c03b115957e43d711390ab7e6fb3b86fb41](https://github.com/gulagala001/oh-my-dsh/blob/main/src/client/skins/runtime.mjs)
 - License / attribution: MIT · [Details](https://github.com/gulagala001/oh-my-dsh/blob/main/THIRD_PARTY_NOTICES.md#google-material-expressive-skin-fonts-and-icons)
 
 ### Glyph
@@ -223,7 +223,7 @@ Host, sessions, tools and UI components. Host, source or asset; scope documented
 
 Original frontend assets used by OpenCU and provenance. Host, source or asset; scope documented in provenance.
 
-- Pinned source / version: [SHA256:0b8cc8c918bdb054caf6c3d77ca9007f66ab39fe566c88940bc91eb32a98daf4](https://github.com/gulagala001/oh-my-dsh/blob/main/vendor/opencu/lib/rea-assets/manifest.json)
+- Pinned source / version: [SHA256:29800d962bd1cfe51e283ff67ba88732f7437f943e3c8c6e11b7a6920e6dc3a1](https://github.com/gulagala001/oh-my-dsh/blob/main/vendor/opencu/lib/rea-assets/manifest.json)
 - License / attribution: Original upstream rights apply · [Details](https://github.com/gulagala001/oh-my-dsh/blob/main/vendor/opencu/THIRD_PARTY_NOTICES.md)
 
 ### models.dev

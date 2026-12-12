@@ -1,7 +1,7 @@
 /* Adapted from open-claude-ui CDS, pinned source and MIT attribution in source.json. */
 .omd {
   --omd-font-ui: system-ui, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --omd-font-body: ui-serif, Georgia, "Times New Roman", "PingFang SC", "Microsoft YaHei", serif;
+  --omd-font-body: ui-serif, Georgia, "Times New Roman", "Songti SC", "STSong", "Noto Serif CJK SC", "PingFang SC", serif;
   --omd-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   --omd-font-size: 14px;
   --omd-line-height: 1.65;
@@ -14,10 +14,10 @@
   --omd-ease: cubic-bezier(.16, 1, .3, 1);
 }
 .omd[data-appearance="light"] {
-  --omd-bg: #fcfcfb;
+  --omd-bg: #faf9f5;
   --omd-surface: #ffffff;
   --omd-surface-solid: #ffffff;
-  --omd-sidebar: #f9f9f7;
+  --omd-sidebar: #f3f1eb;
   --omd-text: #151515;
   --omd-muted: #6d6b67;
   --omd-border: rgba(20, 20, 20, .10);
@@ -32,7 +32,7 @@
   --omd-danger: #b53333;
   --omd-code-bg: #f3f3f0;
   --omd-user-bg: rgba(20, 20, 20, .05);
-  --omd-button-bg: #c6613f;
+  --omd-button-bg: #b95839;
   --omd-button-fg: #ffffff;
   --omd-button-hover: #ae461c;
   --omd-shadow-hover: 0 4px 24px rgba(0, 0, 0, .06);

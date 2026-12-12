@@ -29,7 +29,7 @@ test('overview reuse preserves values, caller ownership and live per-call prices
   append('one'); append('two', now - 2, { kind: 'prepare', firstTokenMs: 0, usage: { outputTokens: 2 } });
   let reads = 0, prices = 0, amount = 1;
   const prepare = ledger.db.prepare.bind(ledger.db);
-  ledger.db.prepare = sql => { if (sql.includes('AVG(t.firstTokenMs)')) reads++; return prepare(sql); };
+  ledger.db.prepare = sql => { if (sql.includes('LEFT JOIN call_timings t')) reads++; return prepare(sql); };
   const price = () => { prices++; return { currency: 'CNY', amount }; };
   const cold = read(now, {}, price);
   assert.equal(reads, 1); assert.equal(cold.performance.avgFirstTokenMs, 10);
@@ -112,7 +112,7 @@ test('overview rebuilds calendar buckets and never retains oversized or failed r
   process.env.TZ = 'America/Los_Angeles'; read(); assert.notEqual(ledger.overviewCache, zoneCache);
   const prepare = ledger.db.prepare.bind(ledger.db);
   ledger.overviewCache = null;
-  ledger.db.prepare = sql => { if (sql.includes('GROUP BY label,NULLIF')) throw Error('isolated trend failure'); return prepare(sql); };
+  ledger.db.prepare = sql => { if (sql.includes('LEFT JOIN call_timings t')) throw Error('isolated trend failure'); return prepare(sql); };
   assert.throws(() => read(), /isolated trend failure/); assert.equal(ledger.overviewCache, null);
   ledger.db.prepare = prepare; assert.equal(read().performance.firstTokenCalls, 1);
   ledger.db.exec('BEGIN');

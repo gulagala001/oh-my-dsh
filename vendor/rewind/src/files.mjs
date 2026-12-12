@@ -23,6 +23,9 @@ function pendingRead(pending,key,read){
   return pending.get(key);
 }
 export const equal = (a,b) => a?.kind==='file'&&b?.kind==='file'?a.hash===b.hash&&a.mode===b.mode:JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// Returned snapshots are editable working values. Do not let a consumer
+// of one manifest rewrite the cached identity used by the next capture.
+const copyEntry = entry => entry.chunks ? { ...entry, chunks: entry.chunks.slice() } : { ...entry };
 const entryAt = (manifest,path) => Object.hasOwn(manifest,path) ? manifest[path] : null;
 export function difference(before, after) {
   const changes=[];
@@ -85,7 +88,7 @@ export class Files {
       const signature=[info.dev,info.ino,info.size,info.mtimeMs,info.ctimeMs,info.mode].join(':');const cached=this.cache.get(abs);
       if(cached?.signature===signature){
         this.cache.delete(abs);this.cache.set(abs,cached);
-        manifest[path]=cached.entry;this.stats.cacheHits++;return;
+        manifest[path]=copyEntry(cached.entry);this.stats.cacheHits++;return;
       }
       let key,chunks;
       if(info.size>this.limits.chunkBytes){
@@ -100,8 +103,8 @@ export class Files {
         key=digest.digest('hex');
       }else{const data=await readFile(abs,{signal:captureSignal});this.stats.bytesRead+=data.length;key=hash(data);await this.saveBlob(batch,key,data,captureSignal);}
       const after=await lstat(abs);this.stats.filesRead++;
-      if(info.ino!==after.ino||info.ctimeMs!==after.ctimeMs||info.mtimeMs!==after.mtimeMs||info.size!==after.size)throw Error(`备份期间文件仍在变化：${path}`);
-      const entry={kind:'file',hash:key,mode:info.mode&0o777,...(chunks?{chunks}: {})};manifest[path]=entry;cacheUpdates.set(abs,{signature,entry});
+      if(info.dev!==after.dev||info.ino!==after.ino||info.mode!==after.mode||info.ctimeMs!==after.ctimeMs||info.mtimeMs!==after.mtimeMs||info.size!==after.size)throw Error(`备份期间文件仍在变化：${path}`);
+      const entry={kind:'file',hash:key,mode:info.mode&0o777,...(chunks?{chunks}: {})};manifest[path]=copyEntry(entry);cacheUpdates.set(abs,{signature,entry});
     };
     // Bound IO concurrency; wait for all workers even after a capture failure.
     await Promise.all(Array.from({length:Math.min(12,candidates.length)},async()=>{
@@ -112,7 +115,10 @@ export class Files {
     await this.flushBlobs(batch,captureSignal);
     captureSignal.throwIfAborted();
     // Cache only a complete capture whose blobs are already durably indexed.
-    for(const [path,entry] of cacheUpdates)this.cache.set(path,entry);
+    for(const [path,entry] of cacheUpdates) {
+      this.cache.delete(path);
+      this.cache.set(path,entry);
+    }
     // Evict the oldest signatures incrementally after a complete capture.
     const expired = this.cache.keys();
     while (this.cache.size > 100000) this.cache.delete(expired.next().value);
@@ -243,6 +249,7 @@ export class Files {
   async restoreAvailable(root,changes){
     const applied=[],skipped=[];
     for(const item of projectChanges(changes)){
+      if (equal(item.before, item.after)) continue;
       let written=false;
       try{await this.put(root,item.path,item.before,item.after,()=>{written=true;});applied.push(item);}
       catch(error){
@@ -256,7 +263,15 @@ export class Files {
   }
   async put(root,path,value,expected,onApplied=()=>{}) {
     const abs=await this.path(root,path);
-    if(value===null) { await this.check(root,path,expected);await unlink(abs).catch(e=>{if(e.code!=='ENOENT')throw e;});onApplied(); await syncDirectory(dirname(abs)); return; }
+    if (value === null) {
+      await this.check(root, path, expected);
+      if (expected === null) return;
+      // An external deletion racing the final check did not originate here.
+      await unlink(abs);
+      onApplied();
+      await syncDirectory(dirname(abs));
+      return;
+    }
     await mkdir(dirname(abs),{recursive:true});
     const temp=join(dirname(abs),`.dsh-rewind-${randomUUID()}`);
     try {

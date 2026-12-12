@@ -7,12 +7,12 @@ export const UNHARNESSED_SETTING = 'experimentalUnharnessedEnabled';
 export const isUnharnessedHeadlessProfile = profile => profile?.name === UNHARNESSED_PRESET
   && profile.startedBundles?.includes('@deepseek-ai/dsh-headless');
 
-export function unharnessedDefinition(directory) {
+export function unharnessedDefinition(directory, registry = false) {
   return {
     id: UNHARNESSED_PRESET, name: 'Unharnessed（实验）', order: 2,
     description: '持久 Python、跨重启检查点、MCP、附件、后台命令与目标验收。',
     plugins: [
-      { id: 'native-executor', name: '@deepseek-ai/dsh-tool-executor-native' },
+      { id: 'native-executor', name: registry ? '@deepseek-ai/dsh-tool-registry-native' : '@deepseek-ai/dsh-tool-executor-native' },
       { id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
       { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem' },
       { id: 'command-goal', name: '@deepseek-ai/dsh-command-goal' },
@@ -31,7 +31,7 @@ export function unharnessedDefinition(directory) {
 export class ExperimentalPresets {
   constructor(ctx, hub) {
     this.ctx = ctx; this.hub = hub; this.tail = Promise.resolve(); this.error = ''; this.phase = 'idle';
-    this.definition = unharnessedDefinition(hub.store.dir);
+    this.definition = unharnessedDefinition(hub.store.dir, typeof ctx.tools.setRoot === 'function');
     const denied = agent => agent?.session && this.owns(agent.session) && !this.enabled()
       ? '请先在设置 → Oh My DSH → 实验预设中开启 Unharnessed。会话记录与检查点已保留。' : undefined;
     ctx.tools.guard(exec => denied(exec.agent));

@@ -6,7 +6,7 @@
   "tokens": {
     "common": {
       "font-ui": "system-ui, \"Segoe UI\", Roboto, Helvetica, Arial, \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
-      "font-body": "ui-serif, Georgia, \"Times New Roman\", \"PingFang SC\", \"Microsoft YaHei\", serif",
+      "font-body": "ui-serif, Georgia, \"Times New Roman\", \"Songti SC\", \"STSong\", \"Noto Serif CJK SC\", \"PingFang SC\", serif",
       "font-mono": "ui-monospace, \"SFMono-Regular\", Menlo, Consolas, monospace",
       "font-size": "14px",
       "line-height": "1.65",
@@ -19,10 +19,10 @@
       "ease": "cubic-bezier(.16, 1, .3, 1)"
     },
     "light": {
-      "bg": "#fcfcfb",
+      "bg": "#faf9f5",
       "surface": "#ffffff",
       "surface-solid": "#ffffff",
-      "sidebar": "#f9f9f7",
+      "sidebar": "#f3f1eb",
       "text": "#151515",
       "muted": "#6d6b67",
       "border": "rgba(20, 20, 20, .10)",
@@ -37,7 +37,7 @@
       "danger": "#b53333",
       "code-bg": "#f3f3f0",
       "user-bg": "rgba(20, 20, 20, .05)",
-      "button-bg": "#c6613f",
+      "button-bg": "#b95839",
       "button-fg": "#ffffff",
       "button-hover": "#ae461c",
       "shadow-hover": "0 4px 24px rgba(0, 0, 0, .06)",

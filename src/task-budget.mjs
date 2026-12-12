@@ -1,3 +1,4 @@
+import { scaledValue } from './scaled-value.mjs';
 import { usageReceipt } from './metering/usage.mjs';
 
 const emptyLimits = () => ({ tokens: null, rounds: null, timeMs: null });
@@ -22,7 +23,8 @@ export function parseBudgetInput(input = '') {
     if (!number) throw Error(usage);
     const units = key === 'tokens' ? { '': 1, k: 1000, m: 1000000 }
       : key === 'rounds' ? { '': 1, 轮: 1 } : { s: 1000, 秒: 1000, m: 60000, 分钟: 60000, h: 3600000, 小时: 3600000 };
-    const amount = Number(number[1]) * units[number[2]];
+    if (!Object.hasOwn(units, number[2])) throw Error(usage);
+    const amount = scaledValue(number[1], units[number[2]]);
     if (!Number.isSafeInteger(amount) || amount <= 0) throw Error(usage);
     limits[key] = amount;
   }

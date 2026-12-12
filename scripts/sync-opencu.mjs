@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { checkOpenCUInventory, sharedInputs } from './vendor-inputs.mjs';
+import { unpackReport } from './npm-pack.mjs';
 import { copyFile, mkdir, readFile, writeFile, rename, mkdtemp, stat, readdir, lstat, realpath, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve, join, dirname } from 'node:path';
@@ -11,13 +13,26 @@ await mkdir(local, { recursive: true });
 const staging = await mkdtemp(join(local, 'opencu-bundle-'));
 // Direct source fixes retain host-specific output. --client synchronizes only
 // rebuilt frontend/extension bytes; version/build-input changes use the package path.
-if (['--files', '--client', '--mac-helper'].includes(process.argv[3])) {
-  const clientOnly = process.argv[3] === '--client', macHelper = process.argv[3] === '--mac-helper', target = join(root, 'vendor/opencu');
+if (['--files', '--client', '--client-archive', '--mac-helper'].includes(process.argv[3])) {
+  const fromArchive = process.argv[3] === '--client-archive';
+  const clientOnly = fromArchive || process.argv[3] === '--client', macHelper = process.argv[3] === '--mac-helper', target = join(root, 'vendor/opencu');
   let selected = [...new Set(process.argv.slice(4))];
   const manifestPath = join(root, 'vendor/opencu.json'), originalManifest = await readFile(manifestPath);
-  const manifest = JSON.parse(originalManifest), pkg = JSON.parse(await readFile(join(source, 'package.json')));
+  const manifest = JSON.parse(originalManifest);
+  const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+  // Fixed host builds produce an archive, not a clean Git checkout. Read
+  // only known members, never execute code or unpack paths from that input.
+  const archive = fromArchive && await readFile(source);
+  const members = fromArchive && (await import('./check-opencu-delivery.mjs')).packageFiles(archive);
+  const read = name => {
+    if (!members) return readFile(join(source, name));
+    const member = members.get('package/' + name);
+    if (!member) throw Error('Missing OpenCU archive member: ' + name);
+    return member.bytes;
+  };
+  const pkg = JSON.parse(await read('package.json'));
   if (pkg.name !== manifest.name || pkg.version !== manifest.version || pkg.opencu?.host !== manifest.hostVersion) throw new Error('Source-only sync requires the same package and host version');
-  const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim();
+  const commit = !fromArchive && execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, encoding: 'utf8' }).trim();
   const runtimeFile = /^lib\/rea-assets\/opencu-(?:client|chunk)-[A-Z0-9]{8}\.js$/;
   const removed = new Set();
   let verifyHelper;
@@ -32,22 +47,33 @@ if (['--files', '--client', '--mac-helper'].includes(process.argv[3])) {
   }
   if (clientOnly) {
     if (selected.length) throw new Error('--client takes no file arguments');
-    if (execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: source, encoding: 'utf8' }).trim()) throw new Error('Commit the OpenCU source and generated extension before synchronizing its client');
-    execFileSync(process.execPath, ['scripts/check-extension-distribution.mjs'], { cwd: source, stdio: 'inherit' });
-    if (!(await readFile(join(source, 'lib/page-cursor.js'))).equals(await readFile(join(source, 'extension/page-cursor.js')))) throw new Error('Extension cursor differs from the rebuilt client');
-    const resources = JSON.parse(await readFile(join(source, 'lib/rea-assets/manifest.json')));
+    if (!fromArchive && execFileSync('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: source, encoding: 'utf8' }).trim()) throw new Error('Commit the OpenCU source and generated extension before synchronizing its client');
+    if (!fromArchive) execFileSync(process.execPath, ['scripts/check-extension-distribution.mjs'], { cwd: source, stdio: 'inherit' });
+    if (!(await read('lib/page-cursor.js')).equals(await read('extension/page-cursor.js'))) throw new Error('Extension cursor differs from the rebuilt client');
+    const resources = JSON.parse(await read('lib/rea-assets/manifest.json'));
     const runtime = resources.filter(record => record.source === 'opencu-client-build');
     if (!runtime.length) throw new Error('Missing built OpenCU client resources');
     const next = runtime.map(record => `lib/rea-assets/${record.file}`);
     for (const record of runtime) {
       const name = `lib/rea-assets/${record.file}`;
-      if (!runtimeFile.test(name) || createHash('sha256').update(await readFile(join(source, name))).digest('hex') !== record.sha256) throw new Error(`Invalid built client resource: ${name}`);
+      if (!runtimeFile.test(name) || createHash('sha256').update(await read(name)).digest('hex') !== record.sha256) throw new Error(`Invalid built client resource: ${name}`);
     }
-    const distribution = JSON.parse(await readFile(join(source, 'src/extension/distribution.json')));
+    const distribution = JSON.parse(await read('src/extension/distribution.json'));
     const extensionFiles = Object.keys(distribution.files).map(name => `extension/${name}`);
     const previousExtension = Object.keys(manifest.files).filter(name => name.startsWith('extension/'));
     if (extensionFiles.length !== previousExtension.length || extensionFiles.some(name => !previousExtension.includes(name)))
       throw new Error('Extension membership changed; synchronize the complete OpenCU package');
+    if (fromArchive) {
+      // The client-only update cannot silently combine a different backend,
+      // native binary, static Office asset set or extension with this client.
+      for (const [name, expected] of Object.entries(manifest.files)) {
+        if (!/^(?:lib|src|native|extension|host)\//.test(name) || runtimeFile.test(name)
+          || /^(?:lib\/(?:browser-surface|client|presentation|page-annotations)\.js|lib\/rea-assets\/manifest\.json)$/.test(name)) continue;
+        if (hash(read(name)) !== expected) throw Error('Fixed OpenCU archive differs from the bundled distribution: ' + name);
+      }
+      const { checkClientGraph } = await import('./check-opencu-client-graph.mjs');
+      checkClientGraph(read('lib/client.js'), file => read('lib/rea-assets/' + file));
+    }
     const previous = Object.keys(manifest.files).filter(name => runtimeFile.test(name));
     previous.filter(name => !next.includes(name)).forEach(name => removed.add(name));
     selected = [...new Set(['lib/client.js', 'lib/browser-surface.js', 'lib/presentation.js', 'lib/page-cursor.js',
@@ -66,10 +92,10 @@ if (['--files', '--client', '--mac-helper'].includes(process.argv[3])) {
       try { await lstat(destination); throw new Error(`Refusing an untracked destination: ${name}`); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }
     }
-    if ((!removed.has(name) && await realpath(from) !== from) || (exists && await realpath(destination) !== destination) ||
+    if ((!fromArchive && !removed.has(name) && await realpath(from) !== from) || (exists && await realpath(destination) !== destination) ||
       (!exists && await realpath(dirname(destination)) !== dirname(destination))) throw new Error(`Refusing a non-owned source file: ${name}`);
-    const bytes = removed.has(name) ? null : await readFile(from), previous = exists ? await readFile(destination) : null;
-    if (bytes && (!clientOnly || !name.startsWith('lib/'))) {
+    const bytes = removed.has(name) ? null : await read(name), previous = exists ? await readFile(destination) : null;
+    if (!fromArchive && bytes && (!clientOnly || !name.startsWith('lib/'))) {
       const committed = execFileSync('git', ['show', `${commit}:${name}`], { cwd: source, maxBuffer: 8 * 1024 * 1024 });
       if (!bytes.equals(committed)) throw new Error(`Commit the source file before synchronizing: ${name}`);
     }
@@ -83,9 +109,19 @@ if (['--files', '--client', '--mac-helper'].includes(process.argv[3])) {
     if (bytes) manifest.files[name] = createHash('sha256').update(bytes).digest('hex');
     else delete manifest.files[name];
   }
-  manifest.source = '../opencu'; manifest.sourceCommit = commit;
-  if (clientOnly) manifest.clientSourceCommit = commit;
+  if (fromArchive) {
+    manifest.clientArchiveSha256 = hash(archive);
+    delete manifest.clientSourceCommit;
+  } else {
+    manifest.source = '../opencu'; manifest.sourceCommit = commit;
+    if (clientOnly) { manifest.clientSourceCommit = commit; delete manifest.clientArchiveSha256; }
+  }
+  if (manifest.adaptations) {
+    manifest.adaptations = manifest.adaptations.filter(({ file }) => !selected.includes(file));
+    if (!manifest.adaptations.length) delete manifest.adaptations;
+  }
   delete manifest.archiveSha256; // No new archive was built for this mixed source/output snapshot.
+  if (sharedInputs(manifest.files).size) checkOpenCUInventory(manifest.files);
   const applied = [];
   try {
     for (const update of updates) {
@@ -101,13 +137,13 @@ if (['--files', '--client', '--mac-helper'].includes(process.argv[3])) {
   }
   execFileSync(process.execPath, [fileURLToPath(new URL('./build-credits.mjs', import.meta.url)), '--write'], { stdio: 'inherit' });
   await rm(staging, { recursive: true, force: true });
-  console.log(`Synced ${updates.length} OpenCU ${clientOnly ? 'client output' : 'committed source'} files from ${commit}`);
+  console.log(`Synced ${updates.length} OpenCU ${clientOnly ? 'client output' : 'committed source'} files from ${commit || manifest.clientArchiveSha256}`);
   process.exit(0);
 }
 let archive;
 if ((await stat(source)).isDirectory()) {
   if (!process.env.OMD_NPM_ENTRY) throw new Error('Supply the build-owned OMD_NPM_ENTRY or an already built OpenCU tgz');
-  const [packed] = JSON.parse(execFileSync(process.execPath, [process.env.OMD_NPM_ENTRY, 'pack', '--json', '--ignore-scripts', '--pack-destination', staging], { cwd: source, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+  const packed = unpackReport(execFileSync(process.execPath, [process.env.OMD_NPM_ENTRY, 'pack', '--json', '--ignore-scripts', '--pack-destination', staging], { cwd: source, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
   archive = join(staging, packed.filename);
 } else {
   archive = join(staging, 'opencu.tgz');
@@ -128,6 +164,7 @@ async function inspect(directory, prefix = '') {
   }
 }
 await inspect(unpacked);
+checkOpenCUInventory(files);
 if (process.platform === 'darwin') {
   const { checkMacHelperDistribution } = await import(new URL('./check-opencu-native.mjs', import.meta.url));
   await checkMacHelperDistribution(unpacked);

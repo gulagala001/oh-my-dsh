@@ -7,10 +7,10 @@ import { pipelineConfig } from '../config.mjs';
 import { isDeepStrictEqual } from 'node:util';
 export { contextConfig } from '../config.mjs';
 import { randomUUID } from 'node:crypto';
-import { preparationRequest, preparationEvents } from './input-budget.mjs';
+import { preparationPlan } from './input-budget.mjs';
 import { compactFull } from './full-compaction.mjs';
 import { ContextStore } from './store.mjs';
-import { createSurfaceIndex, hash, userRevision, userMessages, rawText, actualUser, eventTime, candidateInput, coordinatorInput, newRecord, activeRecords, liveSpan, validatePrepared, normalizeChoices, decodeResult, recordText, backlogView, recordSnapshot, preparationWorkload, resolveTraceSlot } from './core.mjs';
+import { createSurfaceIndex, hash, userRevision, userMessages, rawText, actualUser, eventTime, coordinatorInput, newRecord, activeRecords, liveSpan, validatePrepared, normalizeChoices, decodeResult, recordText, backlogView, recordSnapshot, preparationWorkload, resolveTraceSlot } from './core.mjs';
 import { attachmentsOf, combineAssets, describeAsset, messageOf } from './materials.mjs';
 import { createTransaction, applyTransaction } from './transactions.mjs';
 import { repairShadows } from './shadow.mjs';
@@ -23,6 +23,8 @@ import { AdaptiveCompaction, adaptiveRouteKey } from './adaptive.mjs';
 import { AutoCompaction } from './auto-compact.mjs';
 import { CachedPreparation, decodeCachedPreparation } from './cached-preparation.mjs';
 
+// Job kinds are fixed single words. Session IDs may themselves contain ':'.
+const ownsJob = (key, id) => !id || (key.lastIndexOf(':') === id.length && key.startsWith(id));
 const delegated = s => s.header?.origin === 'subagent' || Number(s.header?.delegationDepth) > 0;
 const transientFailure = error => /(?:\b(?:408|429|5\d\d)\b|rate_limit|temporarily unavailable|provider unavailable|overloaded|timeout|timed out|超时|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|fetch failed|network error|socket hang up)/i.test(String(error?.message || error));
 const legacyPreparationRejection = message => /^(?:用户决定摘要|预处理没有提交完整摘要与文档|详细文档的标题和正文必须完整|基础摘要超过目标长度两倍|后台未调用 prepare_segment)/.test(message || '')
@@ -65,7 +67,7 @@ export class ContextPipeline {
       adaptive: {}, pending: ['coordinator', 'adaptive'].includes(s.pending?.source) ? null : s.pending,
       ...(preparedHandoff ? { review: { ...s.review, needed: true } } : {}) });
     for (const kind of ['prepare', 'coordinate', 'adaptive']) this.controllers.get(session.id + ':' + kind)?.abort(Error('压缩模式已切换'));
-    for (const [key, timer] of this.timers) if (key.startsWith(session.id + ':')) { clearTimeout(timer); this.timers.delete(key); this.reviewTimers.delete(key); }
+    this.clearTimers(session.id);
     this.idleSince.delete(session.id); this.adaptive.drop(session.id);
     this.cachedPreparation.drop(session.id);
     if (preparedHandoff) {
@@ -359,7 +361,8 @@ export class ContextPipeline {
       const batchLimit = recovering ? this.config().prepareBatchWindows : 1;
       do {
         const cfg = this.config(), minimumEvents = !force && !handoff && !s.records.length ? cfg.digestWindow : 0;
-        const events = preparationEvents(this, agent, s, cfg, { minimumEvents });
+        const plan = preparationPlan(this, agent, s, cfg, { minimumEvents, rejection });
+        const events = plan?.events;
         const workload = preparationWorkload(session, s, events || []);
         if (workload.events < minimumEvents || events && workload.estimatedTokens < cfg.prepareContinueTokens) {
           s.prepareDeferred = { ...workload, minimumEvents, inputBudget: cfg.prepareInputTokens, reason: workload.events < minimumEvents
@@ -368,19 +371,13 @@ export class ContextPipeline {
         }
         delete s.prepareDeferred;
         if (!events) { this.store.touch(s); break; }
-        const inputs = candidateInput(session, events, cfg.digestLookback);
-        inputs.target_characters = cfg.summaryTargetChars;
-        if (rejection) {
-          inputs.previous_rejection = rejection.message;
-          if (rejection.details) inputs.previous_rejection_details = rejection.details;
-        }
+        const { inputs, request } = plan;
         const cached = cfg.memoryCacheEnabled ? this.cachedPreparation.build(agent, events, inputs, { bounded: rejection?.boundedPreparation }) : null;
         // A reusable prefix is optional; cold or over-budget sessions use the same bounded segment.
         const admit = () => this.admitMainSuccess(agent, 'prepare', mainSuccess, controller);
         const execute = () => {
           if (cached) return this.cachedPreparation.call(agent, cached, controller, controller.signal, admit);
-          const args = preparationRequest(this, agent, inputs, cfg);
-          return this.call(agent, 'prepare', args, controller.signal, admit);
+          return this.call(agent, 'prepare', request, controller.signal, admit);
         };
         const result = await execute().catch(error => { providerFailure = true; throw error; });
         mainSuccess = undefined;
@@ -398,8 +395,11 @@ export class ContextPipeline {
         if (s.transaction) { this.store.notice(s, '预处理完成时替换事务尚未提交，原文保留并等待下一批'); break; }
         // Other maintenance may have replaced this source while the model ran.
         if (!liveSpan(session, record)) { this.store.notice(s, '预处理完成时原区间已变化，未发布过期记录'); break; }
-        for (const parent of s.records) if (record.parents.includes(parent.id)) parent.mergedInto = record.id;
-        if (record.parents.length) s.pending = null;
+        if (record.parents.length) {
+          const parents = new Set(record.parents);
+          for (const parent of s.records) if (parents.has(parent.id)) parent.mergedInto = record.id;
+          s.pending = null;
+        }
         s.records.push(record); s.review.newRecords++; s.review.needed = true;
         s.review.rejectedPlans = []; s.review.replanAttempts = 0;
         delete s.failures.coordinate;
@@ -488,7 +488,8 @@ export class ContextPipeline {
       }).catch(error => { providerFailure = true; throw error; });
       controller.signal.throwIfAborted();
       const currentIndex = createSurfaceIndex(session);
-      const changedIds = [...seenRecords].filter(([id, signature]) => signature !== recordSnapshot(session, s.records.find(r => r.id === id), currentIndex)).map(([id]) => id);
+      const currentRecords = new Map(s.records.map(record => [record.id, record]));
+      const changedIds = [...seenRecords].filter(([id, signature]) => signature !== recordSnapshot(session, currentRecords.get(id), currentIndex)).map(([id]) => id);
       const newerPending = s.pending && s.pending.id !== seenPendingId;
       const changedRequest = seenRevision !== userRevision(session);
       if (s.transaction || changedIds.length || newerPending || changedRequest) {
@@ -635,8 +636,8 @@ export class ContextPipeline {
       // Superseded background replies cannot republish an old detailed/merge choice.
       for (const kind of ['prepare', 'coordinate', 'adaptive']) this.controllers.get(id + ':' + kind)?.abort();
       for (const kind of ['prepare', 'coordinate']) if (s.failures[kind]) delete s.failures[kind].mainSuccess;
-      for (const [timerKey, timer] of this.timers) if (timerKey.startsWith(id + ':')) { clearTimeout(timer); this.timers.delete(timerKey); }
-      this.idleSince.delete(id); this.reviewTimers.delete(id + ':coordinate');
+      this.clearTimers(id);
+      this.idleSince.delete(id);
       s.pending = null; s.review.needed = false; this.store.save(s);
       if (s.transaction) {
         const recovered = await applyTransaction(session, s, s.transaction, this.store, this.adapter);
@@ -788,7 +789,7 @@ export class ContextPipeline {
     if (!cfg.contextEnabled) {
       for (const [id, agent] of this.agents) {
         for (const kind of ['prepare', 'coordinate', 'adaptive']) this.controllers.get(id + ':' + kind)?.abort(Error('上下文整理已关闭'));
-        for (const [key, timer] of this.timers) if (key.startsWith(id + ':')) { clearTimeout(timer); this.timers.delete(key); this.reviewTimers.delete(key); }
+        this.clearTimers(id);
         this.idleSince.delete(id);
         this.adaptive.drop(id);
         const s = this.state(agent.session);
@@ -841,8 +842,8 @@ ${r.summary}`).join('\n\n') || 'No matching saved summaries.';
     if (args.id) return this.store.get(session.id, args.id).assets || [];
     if (!Number.isSafeInteger(args.from) || !Number.isSafeInteger(args.to)) throw Error('读取附件需要记录编号或完整原文范围');
     const lo = Math.min(args.from, args.to), hi = Math.max(args.from, args.to);
-    return combineAssets(...session.snapshotEvents().filter(e => e.seq >= lo && e.seq <= hi)
-      .map(e => attachmentsOf(messageOf(e)?.content, session.id, e.seq)));
+    return combineAssets(session.snapshotEvents().filter(e => e.seq >= lo && e.seq <= hi)
+      .flatMap(e => attachmentsOf(messageOf(e)?.content, session.id, e.seq)));
   }
   recallContent(session, args = {}) {
     if (args.asset === undefined) return [{ type: 'text', text: this.recall(session, args) }];
@@ -909,10 +910,14 @@ ${r.summary}`).join('\n\n') || 'No matching saved summaries.';
         dueAt: this.reviewTimers.get(session.id + ':coordinate')?.dueAt ?? null,
         choices: s.review.lastChoices || [], lastRejection: s.review.lastRejection || null, lastDiscard: s.review.lastDiscard || null, discarded: s.review.discarded || 0 } };
   }
+  clearTimers(id) {
+    for (const [key, timer] of this.timers) if (ownsJob(key, id)) { clearTimeout(timer); this.timers.delete(key); }
+    for (const key of this.reviewTimers.keys()) if (ownsJob(key, id)) this.reviewTimers.delete(key);
+  }
   releaseState(id) {
     if ((!this.closed && !this.releasing.has(id)) || this.agents.has(id) || this.manualSessions.has(id) || this.runtimeRetirements?.has(id)
       || [...(this.hub.live?.values() || [])].some(call => call.sessionId === id)
-      || [...this.jobs.keys()].some(key => key.startsWith(id + ':'))) return;
+      || [...this.jobs.keys()].some(key => ownsJob(key, id))) return;
     this.store.release(id); this.hub.store.release?.(id); this.releasing.delete(id);
   }
   async dispose(id) {
@@ -923,17 +928,16 @@ ${r.summary}`).join('\n\n') || 'No matching saved summaries.';
     if (!id) this.closed = true;
     const reason = Error(id ? '会话上下文已释放' : '上下文组件已关闭');
     const cancelled = new Set([reason]);
-    for (const [key, c] of this.controllers) if (!id || key.startsWith(id + ':')) { c.abort(reason); cancelled.add(c.signal.reason); }
+    for (const [key, c] of this.controllers) if (ownsJob(key, id)) { c.abort(reason); cancelled.add(c.signal.reason); }
     for (const key of ids) {
       const signal = this.autoCompact.signals.get(this.agents.get(key));
       if (signal?.aborted) cancelled.add(signal.reason);
     }
     if (!id) for (const waiter of [...this.callWaiters]) waiter.cancel(reason);
-    for (const [key, timer] of this.timers) if (!id || key.startsWith(id + ':')) { clearTimeout(timer); this.timers.delete(key); }
-    for (const key of this.reviewTimers.keys()) if (!id || key.startsWith(id + ':')) this.reviewTimers.delete(key);
+    this.clearTimers(id);
     if (id) { this.agents.delete(id); this.idleSince.delete(id); }
     else { this.agents.clear(); this.idleSince.clear(); }
-    const pending = [...this.jobs].filter(([key]) => !id || key.startsWith(id + ':')).map(([, job]) => job);
+    const pending = [...this.jobs].filter(([key]) => ownsJob(key, id)).map(([, job]) => job);
     const settled = await Promise.allSettled(pending);
     const errors = settled.filter(result => result.status === 'rejected' && !cancelled.has(result.reason)).map(result => result.reason);
     for (const key of id ? ids : new Set([...ids, ...this.store.cache.keys()])) {

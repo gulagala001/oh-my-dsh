@@ -3,13 +3,18 @@ import {execFileSync} from 'node:child_process';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {compareVersions, validateManifest, versionStatus} from '../src/version.mjs';
+import {compareVersions, releaseHostVersion, releaseProductVersion, validateManifest, versionStatus} from '../src/version.mjs';
 
 const repo = 'gulagala001/oh-my-dsh';
 const releaseRoot = 'https://github.com/' + repo + '/releases';
-const versionPattern = /^v([\d.]+(?:-[\w.-]+)?\.omd\.(\d+\.\d+\.\d+))$/;
-const identity = row => versionPattern.exec('v' + row.version);
-const hostOf = row => row.version.split('.omd.')[0];
+const identity = version => {
+  try { return releaseProductVersion(version); }
+  catch { return null; }
+};
+const linkedRelease = (version, severity = 'normal') => ({
+  version, severity, unpublished: false, title: 'Oh My DSH ' + identity(version), notes: [],
+  releaseNotes: releaseRoot + '/tag/v' + version,
+});
 const publicBytes = async url => {
   const response = await fetch(url, {signal: AbortSignal.timeout(30000)});
   if (!response.ok) throw Error('Cannot read release asset ' + url + ' (HTTP ' + response.status + ')');
@@ -21,11 +26,14 @@ export async function reconcile(feed, releases, readAsset = publicBytes, eventTa
   const seen = new Set();
   const invalid = new Set();
   for (const release of releases) {
-    const match = versionPattern.exec(release.tag_name);
-    if (!match || release.draft || release.prerelease) continue;
-    const [,version,product] = match;
+    if (typeof release?.tag_name !== 'string' || !/^v[0-9]/.test(release.tag_name) || release.draft || release.prerelease) continue;
+    const version = release.tag_name.slice(1), product = identity(version);
+    if (!product) continue;
     const file = 'oh-my-dsh-' + version + '.tgz', base = releaseRoot + '/download/' + release.tag_name + '/';
-    const assets = new Map(release.assets.map(a => [a.name,a]));
+    const assets = new Map();
+    for (const item of Array.isArray(release.assets) ? release.assets : []) {
+      if (typeof item?.name === 'string') assets.set(item.name, assets.has(item.name) ? null : item);
+    }
     // Pre-rename archives use another package name and their historical feed policy.
     if (!assets.has(file) && compareVersions(product,'1.0.0') < 0) continue;
     const names = [file,'metadata.json','SHA256SUMS'];
@@ -58,16 +66,19 @@ export async function reconcile(feed, releases, readAsset = publicBytes, eventTa
     }
     seen.add(version);
     if (row) { if (row.unpublished) row.unpublished = false; }
-    else rows.set(version,{version,severity:'normal',unpublished:false,title:'Oh My DSH '+product,notes:[],releaseNotes:releaseRoot+'/tag/'+release.tag_name});
+    else rows.set(version, linkedRelease(version));
   }
   // Modern withdrawn releases must stop appearing as installable. Keep draft notes.
   for (const row of rows.values()) {
-    const match=identity(row);
-    if (invalid.has(row.version) || (match && compareVersions(match[2],'1.0.0')>=0 && !seen.has(row.version))) row.unpublished=true;
+    const product = identity(row.version);
+    if (invalid.has(row.version) || (product && compareVersions(product,'1.0.0')>=0 && !seen.has(row.version))) row.unpublished=true;
   }
-  const ordered = [...rows.values()].filter(row=>seen.has(row.version)).sort((a,b)=>compareVersions(identity(b)[2],identity(a)[2]) || compareVersions(b.version,a.version));
+  const ordered = [...rows.values()].filter(row=>seen.has(row.version)).sort((a,b)=>compareVersions(identity(b.version),identity(a.version)) || compareVersions(b.version,a.version));
   const newestByHost = new Map();
-  for (const row of ordered) if (!newestByHost.has(hostOf(row))) newestByHost.set(hostOf(row),row.version);
+  for (const row of ordered) {
+    const host = releaseHostVersion(row.version);
+    if (!newestByHost.has(host)) newestByHost.set(host, row.version);
+  }
   const keep = new Set(newestByHost.values());
   // Installed 1.8.1 constructs the URL and checks the returned identity literally.
   for (const rc of [3,4,5]) {
@@ -78,11 +89,34 @@ export async function reconcile(feed, releases, readAsset = publicBytes, eventTa
   const result = {...feed,releases:[...ordered,...[...rows.values()].filter(row=>!seen.has(row.version))]};
   const serialize = () => JSON.stringify(result,null,2)+'\n';
   // 1.8.1 reads at most 500 rows and 256 KiB. Retain each host's newest update and the migration entries.
-  while (result.releases.length>500 || Buffer.byteLength(serialize())>256*1024) {
-    const i=result.releases.findLastIndex(row=>seen.has(row.version) && !keep.has(row.version));
-    if(i<0)throw Error('Cannot fit the update feed without removing a required migration');
-    result.releases.splice(i,1);
+  const limit = 256 * 1024, removed = new Set();
+  // Measure an entry at the exact JSON nesting/indentation used in the
+  // feed, including its comma. Re-encoding the entire feed per row is quadratic.
+  const rowBytes = row => Buffer.byteLength(JSON.stringify({ releases: [null, row] }, null, 2)) - overhead;
+  const overhead = Buffer.byteLength(JSON.stringify({ releases: [null] }, null, 2));
+  let bytes = Buffer.byteLength(serialize());
+  for (let i = result.releases.length - 1; i >= 0 && (result.releases.length - removed.size > 500 || bytes > limit); i--) {
+    const row = result.releases[i];
+    if (!seen.has(row.version) || keep.has(row.version)) continue;
+    removed.add(row);
+    bytes -= rowBytes(row);
   }
+  if (removed.size) {
+    // A subsequent reconciliation would rediscover old releases as compact
+    // links. Fill any remaining space with those very same links now, keeping
+    // complete newer entries and their original notes intact.
+    const links = new Map();
+    for (const row of [...removed].reverse()) {
+      if (result.releases.length - removed.size + links.size >= 500) break;
+      const link = linkedRelease(row.version, row.severity), size = rowBytes(link);
+      if (bytes + size > limit) break;
+      bytes += size;
+      links.set(row, link);
+    }
+    result.releases = result.releases.flatMap(row => !removed.has(row) ? [row] : links.has(row) ? [links.get(row)] : []);
+  }
+  if (result.releases.length > 500 || Buffer.byteLength(serialize()) > limit)
+    throw Error('Cannot fit the update feed without removing a required migration');
   const checked=validateManifest(result);
   for(const rc of [3,4,5]){
     const host='0.2.2-rc.'+rc;

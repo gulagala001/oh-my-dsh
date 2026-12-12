@@ -23,7 +23,7 @@ See [prompt sources](prompt-adaptation.md) (Chinese).
 
 ## OpenCU is built in
 
-With OMD installed there is no need to install OpenCU. You can also install OpenCU on its own; installed together, they share the same core and tools.
+Enable DSH **Computer Use** under **Plugins → More**, then turn on the browser enhancement in **Settings → Oh My DSH → Features**. DSH handles desktop actions and permissions. The bundled OpenCU adds managed browsing, Chrome and Edge connections, annotations and downloads. Turning off the enhancement leaves native desktop control available. Turning off DSH Computer Use suspends the enhancement and retains the preference. A separately enabled OpenCU remains under its own plugin switch.
 
 After installing OMD in the stock DSH desktop app on Windows or macOS, open **Settings → Computer and browsers** to check the embedded browser, annotation and native monitor features available in the current window. You can start text and file tasks right away. See [computer and browser](computer-use.md) (Chinese).
 

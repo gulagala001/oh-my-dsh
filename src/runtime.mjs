@@ -1,7 +1,8 @@
 import { mountRuntimeLifecycle } from './runtime-lifecycle.mjs';
 import { forkParentOf, installForkProvenance } from './host/session-fork.mjs';
 import { installFileReadIntegrity } from './file-read-integrity.mjs';
-import { installOmaaEnhancement, omaaWorkflowComposition, omaaIdentityPrompt } from './omaa-enhancement.mjs';
+import { installWorkflowProvider } from './host/workflow.mjs';
+import { installOmaaEnhancement, omaaIdentityPrompt } from './omaa-enhancement.mjs';
 import { installResultReduction } from './result-reduction/service.mjs';
 import { acquirePersona } from '../plugins/persona/src/index.mjs';
 import { readJsonBody as readBody, rejectUntrusted, sendJson as send, withRequestSignal } from './http.mjs';
@@ -78,8 +79,11 @@ export async function apply(ctx, config) {
 
 async function applyRuntime(ctx, config) {
   ctx.effect(() => () => { clearOriginalSearchCache(); return closeToolComputations(); });
-  installLoaderLifecycleCompatibility(ctx);
-  installFileUploadCompatibility(ctx);
+  // The registry generation owns loader teardown and file transport.
+  if (!ctx.tools.setRoot) {
+    installLoaderLifecycleCompatibility(ctx);
+    installFileUploadCompatibility(ctx);
+  }
   const migratedDirectory = migrateLegacyInstallation(ctx, { home: process.env.DSH_HOME || join(homedir(), '.dsh'), dataDir: config.dataDir });
   const legacy = await legacySettings(ctx, 'oh-my-dsh', Config, ['opencu']);
   const directory = legacy.value.dataDir || migratedDirectory;
@@ -88,7 +92,7 @@ async function applyRuntime(ctx, config) {
   installSessionRecordRepair(ctx, directory);
   installToolCancellationPresentation(ctx);
   const hub = new Hub(ctx, { ...config, dataDir: directory });
-  hub.omaaWorkflowComposition = omaaWorkflowComposition;
+  installWorkflowProvider(ctx, hub);
   hub.omaaIdentityPrompt = session => omaaIdentityPrompt(hub, session);
   const projectless = createProjectlessWorkspaceService({
     root: legacy.value.projectlessWorkspaceRoot || hub.config().projectlessWorkspaceRoot || join(homedir(), 'Documents', 'DSH'),
@@ -164,7 +168,8 @@ async function applyRuntime(ctx, config) {
   mountRecommendedPlugins(ctx, hub);
   mountPluginPreflight(ctx, hub, versionUpdater.progress);
   installForkProvenance(ctx, hub.store);
-  const presetOf = session => ctx.sessionProjections.stateOf(session, 'agentPreset') ?? session.header.agentPreset;
+  const presetOf = session => ctx.get('agentPresets')?.presetForSession?.(session)
+    ?? ctx.sessionProjections.stateOf(session, 'agentPreset') ?? session.header.agentPreset;
   const isX = session => isOmdPreset(presetOf(session));
   const headlessUnharnessed = isUnharnessedHeadlessProfile(ctx.get('profileContext'));
   const isUnharnessed = session => headlessUnharnessed || isUnharnessedPreset(presetOf(session));
@@ -204,13 +209,8 @@ async function applyRuntime(ctx, config) {
     const assembly = await next();
     // Children inherit the preset; stock sessions and non-agent calls stay exact.
     if (!context?.agent || !isX(context.agent.session)) return assembly;
-    const result = neutralizeHostEnvironment(assembly, { neutralBrand: agentPromptStyle(hub, context.agent) === 'omd',
-      directoryTool: Boolean(ctx.tools.get('working_directory', context.scope ?? context.agent, context.toolSet)) });
-    return { ...result, sections: result.sections.map(s => {
-      if (!['tool:write', 'tool:edit'].includes(s.name)) return s;
-      const text = s.text.replace(' (the default fs-observation-policy requires it)', '');
-      return text === s.text ? s : { ...s, text };
-    }) };
+    return neutralizeHostEnvironment(assembly, { neutralBrand: agentPromptStyle(hub, context.agent) === 'omd',
+      directoryTool: Boolean(ctx.tools.get('working_directory', context.scope ?? context.agent, context.toolStep ?? context.toolSet)) });
   }, { global: true });
   const pendingSteps = new WeakMap();
   ctx.on('agent/assistant-stream', ({ agent, frame }) => { if (frame.type === 'start' && isX(agent.session) && !isBtwSession(agent.session)) hub.captureFrame(agent, frame.turn, frame.step); }, { global: true });
@@ -370,11 +370,11 @@ async function applyRuntime(ctx, config) {
   }, { global: true });
   ctx.inject(btwPlugin.inject, async scope => { await scope.plugin(btwPlugin); });
   ctx.inject(['webServer'], web => {
-    web.effect(() => web.webServer.register({ kind: 'prefix', path: '/oh-my-dsh/api', async handler(req, res) {
+    web.effect(() => web.webServer.register({ kind: 'prefix', path: '/oh-my-dsh/api', async handler(req, res, peer) {
       try {
         const url = new URL(req.url, 'http://localhost'), id = url.searchParams.get('session');
         if (await handleVersionApi({ req, res, url, service: versionService, send })) return;
-        if (rejectUntrusted(ctx, req, res)) return;
+        if (rejectUntrusted(ctx, req, res, peer)) return;
         if (await handleSkinAsset(req, res, url)) return;
         if (await handleTemporaryChatApi({ service: temporaryChats, req, res, url })) return;
         if (url.pathname === '/oh-my-dsh/api/projectless-workspace') {
@@ -396,7 +396,7 @@ async function applyRuntime(ctx, config) {
           send(res, 405, { error: '不支持此方法' }); return;
         }
         if (await handleVersionUpdateApi({ req, res, url, service: versionUpdater, send })) return;
-        if (await handlePromptOptimizerApi({ ctx, service: promptOptimizer, req, res, url, getSession: () => id ? ctx.agents.get(id)?.session ?? ctx.sessions.get(id) : undefined, send })) return;
+        if (await handlePromptOptimizerApi({ ctx, peer, service: promptOptimizer, req, res, url, getSession: () => id ? ctx.agents.get(id)?.session ?? ctx.sessions.get(id) : undefined, send })) return;
         if (await handleMonitorApi({ hub, ctx, req, res, url, send })) return;
         if (await handleModelDirectoryApi({ ctx, req, res, url, send })) return;
         if (url.pathname === '/oh-my-dsh/api/state' && req.method === 'GET' && url.searchParams.get('view') === 'summary') {
@@ -425,8 +425,6 @@ async function applyRuntime(ctx, config) {
         if (!target.found) { send(res, 404, { error: '会话不存在' }); return; }
         const scopeSession = session ?? { id: id || 'settings', header: inspection?.meta ?? { cwd: stored?.cwd || process.cwd() } };
         if (url.pathname === '/oh-my-dsh/api/background-wait' && req.method === 'GET') {
-          const denied = ctx.get('connection')?.requestRejection(req);
-          if (denied !== undefined) { res.writeHead(denied); res.end(); return; }
           res.setHeader('Cache-Control', 'no-store');
           send(res, 200, { waiting: hub.backgroundWaiting(agent) }); return;
         }

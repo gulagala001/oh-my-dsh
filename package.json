@@ -3,7 +3,7 @@
   "version": "0.2.2-rc.5.omd.1.9.9",
   "private": true,
   "type": "module",
-  "description": "DeepSeek Harness 增强插件：上下文压缩与 Dream 记忆、Ultra 多智能体、OpenCU 电脑操作、代码理解、扩展管理、人格和主题。",
+  "description": "DeepSeek Harness 增强插件，复用原生会话、工具和电脑操作，增加上下文优化、Dream 记忆、Ultra 协作、浏览器批注和代码理解。",
   "packageManager": "pnpm@11.28.5",
   "repository": {
     "type": "git",
@@ -29,11 +29,23 @@
     "offline:prepare": "node scripts/prepare-offline.mjs",
     "offline:check": "node scripts/check-offline.mjs",
     "runtime:check": "node scripts/check-runtime.mjs",
+    "guide": "node scripts/workspace.mjs",
     "test": "node scripts/test-ci.mjs run core",
+    "host:check": "node scripts/host-inputs.mjs --verify",
+    "opencu:check": "node scripts/vendor-inputs.mjs --verify --opencu",
+    "vendor:check": "node scripts/vendor-inputs.mjs --verify",
+    "test:browser": "node scripts/test-ci.mjs run browser",
+    "test:properties": "node scripts/test-ci.mjs run properties",
+    "test:workspace-properties": "node scripts/history-properties.mjs --run",
+    "history:properties": "node scripts/history-properties.mjs",
+    "test:proofs": "node scripts/check-proofs.mjs",
+    "perf:core": "node scripts/tool-performance/core.mjs",
     "test:context": "node --test test/context-*.test.mjs",
     "simulate": "node scripts/simulate.mjs",
     "plugins:submissions": "node scripts/plugin-submissions.mjs",
-    "prepack": "node scripts/check-opencu-client-graph.mjs && npm run metering:check && npm run tools:check && npm run prompts:check && node scripts/check-unharnessed.mjs && npm run docs:check && node scripts/check-public-files.mjs",
+    "pack:native": "node scripts/pack-native.mjs",
+    "prepack": "node scripts/prepack.mjs",
+    "rules:check": "node scripts/check-workspace-rules.mjs",
     "prompts:check": "node scripts/check-prompt-styles.mjs",
     "docs:check": "node scripts/check-docs.mjs && node scripts/build-credits.mjs",
     "release:check": "node scripts/check-release-assets.mjs",
@@ -41,6 +53,7 @@
     "credits:write": "node scripts/build-credits.mjs --write",
     "credits:check": "node scripts/build-credits.mjs",
     "metering:check": "node scripts/check-metering.mjs",
+    "tools:guide": "node scripts/build-metering.mjs && node scripts/check-tool-contracts.mjs --guide",
     "tools:check": "node scripts/build-metering.mjs && node scripts/check-tool-contracts.mjs",
     "perf:tools": "node scripts/tool-performance/run.mjs"
   },
@@ -82,14 +95,12 @@
     "./package.json": "./package.json",
     "./ptc": "./src/ptc.mjs",
     "./host/*": "./lib/host/*.mjs",
-    "./host/ui-chat": "./src/host/ui-chat.mjs",
     "./deepseek-workbench": "./plugins/deepseek-workbench/src/index.mjs",
     "./extensions": "./plugins/dsh-extensions/src/index.mjs",
+    "./workflow-selection": "./src/host/workflow.mjs",
     "./workflow": "./vendor/workflow/src/index.mjs",
     "./rewind": "./vendor/rewind/src/index.mjs",
     "./response-id-reuse": "./vendor/response-id-reuse/src/index.mjs",
-    "./token-meter": "./lib/host/token-meter.mjs",
-    "./compaction": "./lib/host/compaction.mjs",
     "./native-executor": "./src/native-executor.mjs",
     "./unharnessed": "./src/unharnessed-agent.mjs",
     "./unharnessed-headless": "./src/unharnessed-headless.mjs"
@@ -130,6 +141,9 @@
   "files": [
     "src",
     "lib",
+    "!lib/host/token-meter.mjs",
+    "!lib/host/token-meter.factory.mjs",
+    "!lib/host/compaction.mjs",
     "presets",
     "cordis.patch.yml",
     "README.md",
@@ -206,7 +220,11 @@
     "@deepseek-ai/dsh-tools": "*",
     "@deepseek-ai/dsh-util-values": "*",
     "@deepseek-ai/schemastery": "*",
-    "koffi": "3.1.1"
+    "koffi": "3.1.1",
+    "@deepseek-ai/dsh-session-data": "*",
+    "@deepseek-ai/dsh-session-store": "*",
+    "@deepseek-ai/dsh-tool-registry-native": "*",
+    "@deepseek-ai/dsh-tool-registry-ptc": "*"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-util-values": {
@@ -237,6 +255,24 @@
       "optional": true
     },
     "@deepseek-ai/dsh-subagent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-executor-native": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-executor-ptc": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session-data": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session-store": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-registry-native": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-tool-registry-ptc": {
       "optional": true
     }
   },

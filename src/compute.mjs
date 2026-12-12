@@ -70,6 +70,10 @@ export async function closeToolComputations() {
   await retire(reason);
   const { clearAstCache } = await import('./result-reduction/ast-engine.mjs');
   clearAstCache();
+  const { clearAstHostCache } = await import('./result-reduction/ast.mjs');
+  clearAstHostCache();
   const { clearArticleCache } = await import('./result-reduction/article.mjs');
   clearArticleCache();
+  const { clearArticleHostCache } = await import('./result-reduction/views.mjs');
+  clearArticleHostCache();
 }

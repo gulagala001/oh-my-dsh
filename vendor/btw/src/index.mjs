@@ -1,3 +1,4 @@
+import { ownerRejection } from './owner-request.mjs';
 import { acquireShared } from './shared.mjs';
 import { answer, sideMessages } from './context.mjs';
 import { validateQuestion } from './protocol.mjs';
@@ -38,8 +39,8 @@ export function install(ctx) {
   });
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: API,
-    async handler(req, res) {
-      const rejection = ctx.connection.requestRejection(req);
+    async handler(req, res, peer) {
+      const rejection = ownerRejection(ctx.connection, req, peer);
       if (rejection !== undefined) { res.writeHead(rejection); res.end(); return; }
       if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); res.end(); return; }
       if (disposed) { res.writeHead(503); res.end(); return; }

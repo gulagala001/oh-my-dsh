@@ -16,7 +16,7 @@ test('aggregate reuse follows SQLite snapshots, time bounds and caller ownership
   let groups = 0, externalWrite;
   const prepare = ledger.db.prepare.bind(ledger.db);
   ledger.db.prepare = sql => {
-    if (sql.includes('WITH measured')) groups++;
+    if (sql.includes(',sessionId,provider,model FROM calls')) groups++;
     const statement = prepare(sql);
     if (!sql.includes('pragma_data_version')) return statement;
     return new Proxy(statement, { get(target, key) {
@@ -68,7 +68,7 @@ test('aggregate reuse does not retain oversized or failed query results', t => {
   const output = ledger.query([], new Set(), query); assert.equal(output.totals.calls, 600);
   assert.equal(ledger.groupCache, null);
   const prepare = ledger.db.prepare.bind(ledger.db);
-  ledger.db.prepare = sql => { if (sql.includes('WITH measured')) throw Error('isolated query failure'); return prepare(sql); };
+  ledger.db.prepare = sql => { if (sql.includes(',sessionId,provider,model FROM calls')) throw Error('isolated query failure'); return prepare(sql); };
   assert.throws(() => ledger.query([], new Set(), query), /isolated query failure/);
   assert.equal(ledger.groupCache, null);
   ledger.db.prepare = prepare; assert.equal(ledger.query([], new Set(), query).totals.calls, 600);

@@ -19,7 +19,9 @@ function withAttachmentOrigin(content, producer) {
 
 export function createBridges(ctx, config, catalog, deliver = (state, message) => state.agent.inject(message)) {
   function definitions(state) {
-    return [...catalog(state).registrations.values()].filter(item => !item.when && item.definition.name.startsWith('mcp__')).map(item => item.definition)
+    const view = catalog(state)
+    const tools = Array.isArray(view) ? view : [...view.registrations.values()].filter(item => !item.when).map(item => item.definition)
+    return tools.filter(tool => tool.name.startsWith('mcp__'))
   }
   function summarize(def) {
     return { name: def.name, description: def.description || '', inputSchema: def.parameters }

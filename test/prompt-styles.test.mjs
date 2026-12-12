@@ -68,8 +68,8 @@ test('source styles preserve live native/PTC tools, context and OMD memory witho
     assert.equal(result.sections.some(x => x.name === 'harness:identity'), style === 'dsh');
     const main = result.sections.find(x => x.name === 'oh-my-dsh:persona').text;
     assert.ok(main.includes('Independent personality'));
-    assert.ok(result.sections.some(x => x.name === 'oh-my-dsh:cc-memory'));
-    assert.ok(result.sections.some(x => x.name === 'oh-my-dsh:cc-dream-memory'));
+    assert.ok(result.sections.some(x => x.name === 'oh-my-dsh:cc-memory' && Number.isFinite(x.order)));
+    assert.ok(result.sections.some(x => x.name === 'oh-my-dsh:cc-dream-memory' && Number.isFinite(x.order)));
     assert.doesNotMatch(main, /\$\{[%{]|\{model_name\}|\{mcps_folder\}|functions\.exec|SwitchMode|CallMcpTool/);
     const child = transformAssembly(assembly, { agent: { session: { ...session, header: { origin: 'subagent' } } } }, { promptStyle: style }).assembly;
     assert.deepEqual(child.sections, assembly.sections);

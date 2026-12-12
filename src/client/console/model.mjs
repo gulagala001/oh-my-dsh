@@ -1,7 +1,7 @@
 // Console vocabulary: mechanism names, tones and formatting shared by the
 // console sections and the composer dock.
 export { kindLabel, known, fmt, compact, tokens, input, cacheRatio, cacheTitle, duration, date, tokenAmount } from '../monitor-format.mjs';
-import { tokens as metricTokens } from '../monitor-format.mjs';
+import { dateFormatter, tokens as metricTokens } from '../monitor-format.mjs';
 
 export const SECTIONS = [
   ['overview', '概览', 'overview'],
@@ -18,7 +18,7 @@ export const KIND_TONES = {
   main: 'blue', subagent: 'indigo', prepare: 'teal', coordinate: 'violet', adaptive: 'cyan', compactFull: 'amber', compactProcessed: 'amber', autoCompact: 'amber',
   replace: 'green', dream: 'pink', dreamSession: 'pink', dreamProject: 'pink', dreamGlobal: 'pink', promptOptimizer: 'orange',
 };
-export const toneOf = kind => KIND_TONES[kind] || 'gray';
+export const toneOf = kind => Object.hasOwn(KIND_TONES, kind) ? KIND_TONES[kind] : 'gray';
 export const COLORS = {
   blue: 'var(--omc-blue)', indigo: 'var(--omc-indigo)', teal: 'var(--omc-teal)', violet: 'var(--omc-violet)', cyan: 'var(--omc-cyan)',
   amber: 'var(--omc-amber)', green: 'var(--omc-green)', pink: 'var(--omc-pink)', orange: 'var(--omc-orange)', gray: 'var(--omc-gray)', red: 'var(--omc-red)',
@@ -43,12 +43,12 @@ export const EVENT_KINDS = {
 // Replacement events carry the savings; Auto Compact reports the same replacement again.
 export const SAVING_KINDS = ['replace', 'compactFull', 'compactProcessed'];
 export const savedOf = kinds => (kinds || []).filter(x => SAVING_KINDS.includes(x.key)).reduce((n, x) => n + (x.savedTokens || 0), 0);
-export const eventKindLabel = kind => EVENT_KINDS[kind] || kind;
+export const eventKindLabel = kind => Object.hasOwn(EVENT_KINDS, kind) ? EVENT_KINDS[kind] : kind;
 export const STATUS = { local: ['本地预检', 'gray'], recovered: ['已恢复', 'green'],
   success: ['成功', 'green'], error: ['失败', 'red'], cancelled: ['已取消', 'gray'], skip: ['保留', 'gray'],
   stale: ['已过期', 'amber'], running: ['运行中', 'blue'], info: ['信息', 'gray'],
 };
-export const statusOf = status => STATUS[status] || [status, 'gray'];
+export const statusOf = status => Object.hasOwn(STATUS, status) ? STATUS[status] : [status, 'gray'];
 
 export const PERIODS = [['today', '今天'], ['7d', '近 7 天'], ['30d', '近 30 天'], ['all', '全部时间']];
 export const RANGES = [['session', '本会话'], ['all', '全部会话']];
@@ -59,15 +59,16 @@ export const k = value => {
   return sign + (n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, '')}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1).replace(/\.0$/, '')}k` : String(Math.round(n)));
 };
 export const ago = at => {
-  if (!at) return '—';
+  if (!Number.isFinite(at)) return '—';
   const s = Math.max(0, (Date.now() - at) / 1000);
   return s < 45 ? '刚刚' : s < 3600 ? `${Math.round(s / 60)} 分钟前` : s < 86400 ? `${Math.round(s / 3600)} 小时前` : `${Math.round(s / 86400)} 天前`;
 };
-export const clock = at => at ? new Date(at).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '—';
+export const clock = dateFormatter({ month: '2-digit', day: '2-digit', hour12: false });
+const amountFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 export const money = cost => {
   if (!Number.isFinite(cost?.amount) || cost.amount < 0 || !/^[A-Z]{3}$/.test(cost.currency)) return '—';
   const amount = cost.amount > 0 && cost.amount < .000001 ? '<0.000001'
-    : cost.amount.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+    : amountFormat.format(cost.amount);
   return `${cost.currency} ${amount}`;
 };
 export const apiPrice = price => price ? `${price.currency} ${price.inputTokens ?? '未公开'} / ${price.outputTokens ?? '未公开'}` : '未收录';

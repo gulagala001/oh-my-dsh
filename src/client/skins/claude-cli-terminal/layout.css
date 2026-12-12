@@ -1,4 +1,4 @@
-/* Independent terminal layout, verified against DSH 0.1.7-alpha.1.
+/* Compact shell with native prompt, queue and disclosure semantics.
    Host DOM remains in its owning React tree; every rule is layout-scoped. */
 html.omd[data-omd-layout="claude-cli-terminal"] body {
   --ds-font-family: var(--omd-font-ui);
@@ -22,11 +22,12 @@ html.omd[data-omd-layout="claude-cli-terminal"] .tx-wordmark { color: var(--omd-
 html.omd[data-omd-layout="claude-cli-terminal"] .tx-wordmark>span { color: var(--omd-accent); }
 html.omd[data-omd-layout="claude-cli-terminal"] .omd-cli-mark { color: var(--omd-accent); font-size: 24px; line-height: 1; }
 html.omd[data-omd-layout="claude-cli-terminal"] :is(.hHd-Xa_iconButton,.hHd-Xa_panelRow) { border-radius: 0; }
-html.omd[data-omd-layout="claude-cli-terminal"] .hHd-Xa_newSession { min-height: 34px; height: auto; border: 1px dashed var(--omd-border); font-size: 12px; padding: 6px 9px; margin: 0 2px 10px; color: var(--omd-accent); }
+html.omd[data-omd-layout="claude-cli-terminal"] .hHd-Xa_root:not(.hHd-Xa_collapsed) .hHd-Xa_newSessionContent { justify-content: flex-start; gap: 8px; }
+html.omd[data-omd-layout="claude-cli-terminal"] .hHd-Xa_newSession { min-height: 32px; height: auto; border: 1px dashed var(--omd-border); font-size: 12px; padding: 6px 9px; margin: 0 2px 10px; color: var(--omd-accent); }
 html.omd[data-omd-layout="claude-cli-terminal"] .hHd-Xa_panelRow { min-height: 30px; padding: 4px 8px; font-size: 12px; }
 html.omd[data-omd-layout="claude-cli-terminal"] .hHd-Xa_footArea { padding-top: 8px; border-top: 1px dashed var(--omd-border); }
 html.omd[data-omd-layout="claude-cli-terminal"] .YDXeBa_projectRow { min-height: 32px; font-size: 12px; font-weight: 400; color: var(--omd-accent); }
-html.omd[data-omd-layout="claude-cli-terminal"] .YDXeBa_sessionRow { margin-block: 0; min-height: 34px; padding-block: 5px; border-left: 2px solid transparent; }
+html.omd[data-omd-layout="claude-cli-terminal"] .YDXeBa_sessionRow { margin-block: 0; min-height: 29px; padding-block: 3px; border-left: 2px solid transparent; }
 html.omd[data-omd-layout="claude-cli-terminal"] .YDXeBa_sessionRow .YDXeBa_title { font-size: 12px; line-height: 20px; font-weight: 400; }
 html.omd[data-omd-layout="claude-cli-terminal"] .YDXeBa_sessionRow.YDXeBa_selected { border-left-color: var(--omd-accent); }
 html.omd[data-omd-layout="claude-cli-terminal"] .YDXeBa_sessionRow.YDXeBa_selected .YDXeBa_title { color: var(--omd-accent); }
@@ -41,7 +42,7 @@ html.omd[data-omd-layout="claude-cli-terminal"] :is(.wSkVaW_root,.wSkVaW_body) {
   --dsh-chat-content-width: min(var(--dsh-chat-user-width, 1180px), max(160px, calc(var(--dsh-conversation-column-width, 840px) - 64px)));
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
 }
-html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_header { min-height: 48px; padding: 7px 18px; gap: 8px; flex-wrap: nowrap; border-bottom: 1px dashed var(--omd-border); }
+html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_header { min-height: 42px; padding: 5px 18px; gap: 8px; flex-wrap: nowrap; border-bottom: 1px dashed var(--omd-border); }
 html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_headerBlank { min-height: 36px; border: 0; }
 html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_titleRow { flex: 1 1 0; min-width: 0; }
 html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_crumb { padding: 2px 4px; font-size: 12px; border-radius: 0; }
@@ -51,16 +52,31 @@ html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_headerCorner { margin: 0
 html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_tabs { order: 0; gap: 2px; border-radius: 0; padding: 0; background: transparent; }
 html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_tab { padding: 3px 8px; font-size: 11px; border: 1px solid transparent; border-radius: 0; box-shadow: none; }
 html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_tabActive { color: var(--omd-accent); background: var(--omd-selected); border-color: var(--omd-terminal-rule); }
-html.omd[data-omd-layout="claude-cli-terminal"] .EvIC1a_column { padding-top: 24px; padding-bottom: 28px; }
+html.omd[data-omd-layout="claude-cli-terminal"] .EvIC1a_column { padding-block: 14px 18px; }
 html.omd[data-omd-layout="claude-cli-terminal"] [data-chat-flow-kind] { font-family: var(--omd-font-body); line-height: var(--omd-line-height); }
 html.omd[data-omd-layout="claude-cli-terminal"] :is(.Sixlwa_userRow,.Sixlwa_userStack) { align-items: stretch; width: 100%; max-width: 100%; }
 html.omd[data-omd-layout="claude-cli-terminal"] .Sixlwa_attachmentRow { justify-content: flex-start; }
 html.omd[data-omd-layout="claude-cli-terminal"] .Sixlwa_fileCard { border-radius: 2px; max-width: 100%; }
-html.omd[data-omd-layout="claude-cli-terminal"] .Sixlwa_bubble { align-self: stretch; max-width: 100%; width: 100%; box-sizing: border-box; padding: 9px 14px 9px 30px; position: relative; }
+html.omd[data-omd-layout="claude-cli-terminal"] .Sixlwa_bubble { border-inline-start: 2px solid var(--omd-accent); align-self: stretch; max-width: 100%; width: 100%; box-sizing: border-box; padding: 9px 14px 9px 30px; position: relative; }
 html.omd[data-omd-layout="claude-cli-terminal"] .Sixlwa_bubble::before { content: '❯'; position: absolute; left: 10px; top: 9px; color: var(--omd-accent); }
-html.omd[data-omd-layout="claude-cli-terminal"] .hWmORq_body { padding-left: 20px; position: relative; }
-html.omd[data-omd-layout="claude-cli-terminal"] .hWmORq_body::before { content: '●'; position: absolute; left: 0; top: 2px; font-size: 12px; color: var(--omd-text); }
-html.omd[data-omd-layout="claude-cli-terminal"] :is(.hWmORq_actions,.xzv4MW_actions) { opacity: .75; }
+html.omd[data-omd-layout="claude-cli-terminal"] .hWmORq_body {
+  --omd-h1: 1.18em; --omd-h2: 1.09em; --omd-h3: 1em;
+  --omd-prose-leading: 1.5; --omd-heading-weight: 650; --omd-heading-tracking: 0;
+  padding-inline-start: 20px; position: relative;
+  & [class*="_markdown_"] {
+    & > :is(p, ul, ol, h1, h2, h3, pre, .md-code-block, [class*="_tableScroll_"]) { margin-block: .65em; }
+    & > :first-child { margin-top: 0; }
+    & > :last-child { margin-bottom: 0; }
+    & h3 { color: var(--omd-accent); }
+    & [class*="_tableScroll_"]:not(.md-table-wide) table { width: max-content; min-width: min(100%, 48ch); }
+    & :is(th,td) { padding: 5px 14px 5px 0; border-bottom: 1px dashed var(--omd-border); }
+    & th { border-bottom-style: solid; font-weight: 600; }
+    & pre { padding: 8px 12px; }
+    & blockquote { padding-inline-start: 12px; border-inline-start: 1px dashed var(--omd-muted); }
+  }
+}
+html.omd[data-omd-layout="claude-cli-terminal"] .hWmORq_body::before { font-family: var(--omd-font-mono); content: '●'; position: absolute; left: 0; top: 2px; font-size: 12px; color: var(--omd-text); }
+html.omd[data-omd-layout="claude-cli-terminal"] :is(.hWmORq_actions,.xzv4MW_actions) { margin-top: 6px; }
 html.omd[data-omd-layout="claude-cli-terminal"] :is(.hWmORq_actions,.xzv4MW_actions):focus-within,
 html.omd[data-omd-layout="claude-cli-terminal"] :is(.hWmORq_actions,.xzv4MW_actions):hover { opacity: 1; }
 html.omd[data-omd-layout="claude-cli-terminal"] :is(.tx-cu-group,.omd-context-record) { border-radius: 0; background: transparent; }
@@ -82,7 +98,7 @@ html.omd[data-omd-layout="claude-cli-terminal"] .wSkVaW_root[data-phase="active"
 html.omd[data-omd-layout="claude-cli-terminal"] [data-composer-card] { padding-top: 10px; gap: 4px; position: relative; }
 html.omd[data-omd-layout="claude-cli-terminal"] [data-input-scroll] { position: relative; }
 html.omd[data-omd-layout="claude-cli-terminal"] [data-input-scroll]::before { content: '❯'; position: absolute; left: 12px; top: 3px; z-index: 1; color: var(--omd-accent); pointer-events: none; font-size: 16px; }
-html.omd[data-omd-layout="claude-cli-terminal"] [data-composer-input] { min-height: 38px; padding: 2px 16px 0 34px; font-size: var(--dsh-content-font-size, 14px); line-height: 24px; }
+html.omd[data-omd-layout="claude-cli-terminal"] [data-composer-input] { min-height: 32px; padding: 2px 16px 0 34px; font-size: var(--dsh-content-font-size, 14px); line-height: 24px; }
 html.omd[data-omd-layout="claude-cli-terminal"] [data-composer-placeholder] { left: 34px; font-family: var(--omd-font-ui); font-size: 13px; }
 html.omd[data-omd-layout="claude-cli-terminal"] .uV2eYG_row { padding: 4px 10px 8px; flex-wrap: wrap; gap: 5px; }
 html.omd[data-omd-layout="claude-cli-terminal"] :is(.uV2eYG_tools,.uV2eYG_modes,.uV2eYG_trailing) { gap: 4px; }

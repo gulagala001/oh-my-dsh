@@ -8,7 +8,7 @@ export { PersonaSettings } from './settings.jsx';
 export const inject = ['slots'];
 const roots = globalThis[Symbol.for('dsh-persona-plugin.client.v1')] ??= new WeakMap();
 export function acquirePersonaClient(ctx, { embedded = false } = {}) {
-  const root = ctx.root;
+  const root = (ctx[Symbol.for('cordis.root')] ?? ctx.root);
   let entry = roots.get(root);
   if (entry?.retryRetirement) return entry.retryRetirement().then(() => {
     ctx.fiber?.assertActive();

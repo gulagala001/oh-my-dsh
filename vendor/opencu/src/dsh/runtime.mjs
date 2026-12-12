@@ -50,17 +50,27 @@ export function createPluginRuntime(options = {}) {
       const previous = runtime;
       change = (async () => {
         await previous.close();
-        if (closed) throw new Error('OpenCU plugin is unloading');
+        // Unloading already owns the release. Refuse the waiting request below
+        // without turning a successful close into a failed directory change.
+        if (closed) return;
         runtime = openDirectory(target);
         path = target;
       })().finally(() => { change = undefined; });
       await change;
+      if (closed) throw new Error('OpenCU plugin is unloading');
     }
     return runtime;
   }
   return {
     get dataDir() { return directory(); },
-    request: async (...args) => (await current()).request(...args),
+    request(endpoint, args, context) {
+      try {
+        if (!closed && !change && directory() === path) return runtime.request(endpoint, args, context);
+      } catch (error) {
+        return Promise.reject(error);
+      }
+      return current().then(owner => owner.request(endpoint, args, context));
+    },
     async uiRecovery(...args) {
       let owner;
       try { owner = await current(); }
@@ -73,7 +83,12 @@ export function createPluginRuntime(options = {}) {
     pendingAppApprovals: () => path === directory() ? runtime.pendingAppApprovals() : [],
     forgetSession: id => runtime.forgetSession(id),
     started: () => runtime.started(),
-    async close() { closed = true; try { await change; } finally { await runtime.close(); } },
+    async close() {
+      closed = true;
+      let receipt;
+      try { await change; } finally { receipt = await runtime.close(); }
+      return receipt;
+    },
   };
 }
 
@@ -202,11 +217,11 @@ function createDirectoryRuntime(options) {
     return { ...result, observation: { ...result.observation, screenshot: { ...metadata, image } }, image };
   }
   async function deliveries(runtime, attachments, signal, { emit = true, id } = {}) {
-    const result = await runtime.deliveries({signal});
+    const result = await runtime.deliveries({signal, id});
     if (result.ok === false) return result;
     const records = [];
     try {
-      for (const item of [...result.deliveries, ...await sidebarDownloads.list({ maxResults: 1000 })]) {
+      for (const item of [...result.deliveries, ...await sidebarDownloads.list({ id, maxResults: 1000 })]) {
         if (id !== undefined && item.id !== id) continue;
         signal?.throwIfAborted();
         const { path, filename, file: ignoredFile, deliverable: ignoredDeliverable, fileExists: ignoredExists, fileError: retainedError, ...metadata } = item;
@@ -298,6 +313,10 @@ function createDirectoryRuntime(options) {
     if (endpoint === 'downloads/configure') return { ok: true, directory: await sidebarDownloads.location() };
     if (endpoint === 'downloads/update') return { ok: true, download: stripPaths(await sidebarDownloads.update(args.download)) };
     if (endpoint === 'downloads/history') {
+      if (args.summarySince !== undefined) {
+        const count = await sidebarDownloads.countRemovable(args.summarySince);
+        return { ok: true, value: { count, downloads: [] } };
+      }
       const downloads = stripPaths(await sidebarDownloads.list(args));
       const revision = args.conditional === true ? createHash('sha256').update(JSON.stringify(downloads)).digest('hex') : undefined;
       if (revision && args.after === revision) return { ok: true, revision, unchanged: true };
@@ -511,11 +530,14 @@ function createDirectoryRuntime(options) {
       return work.finally(() => requests.delete(work));
     },
     async close() {
-      disposed = true; lifetime.abort(); browserPairing?.close();
+      disposed = true;
       if (!closing) closing = (async () => {
+        // All callers share one cancellation and one release receipt per attempt.
+        const appApprovalsClose = appApprovals.close();
+        lifetime.abort(); browserPairing?.close();
         const failures = [];
         const settle = async work => { try { return await work(); } catch (error) { failures.push(error); } };
-        const pending = [appApprovals, browserResources, sidebarDownloads, deliveryFiles].map(service => settle(() => service.close()));
+        const pending = [() => appApprovalsClose, () => browserResources.close(), () => sidebarDownloads.close(), () => deliveryFiles.close()].map(settle);
         if (reconfiguring) await settle(() => reconfiguring);
         let result = { ok: true }, coreFailure;
         try {

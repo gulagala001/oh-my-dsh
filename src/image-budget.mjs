@@ -48,7 +48,10 @@ export function imageOffloadTargets(session, selected) {
   for (const entry of selected) {
     const matching = sources.filter(item => !used.has(item) && identity(item.block) === identity(entry.block));
     const exact = matching.filter(item => item.messageId === entry.message.id);
-    const source = exact[0] ?? (matching.length === 1 ? matching[0] : null);
+    const source = exact.find(item => item.block === entry.block)
+      ?? matching.find(item => item.block === entry.block)
+      ?? exact[0]
+      ?? (matching.length === 1 ? matching[0] : null);
     if (!source) return null;
     used.add(source);
     const indexes = targets.get(source.seq) || []; indexes.push(source.imageIndex); targets.set(source.seq, indexes);

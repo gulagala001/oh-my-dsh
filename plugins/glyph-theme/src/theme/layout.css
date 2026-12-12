@@ -64,10 +64,10 @@ html[data-omd-layout="glyph-motion"] canvas.omd-glyph-chrome {
 html[data-omd-layout="glyph-motion"] [data-omd-nav-part="create"] {
   color: var(--omd-accent);
 }
-html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"]:not([class~="hHd-Xa_collapsed"]) [data-omd-nav-part="create"] { padding-inline: 8px; }
-html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"]:not([class~="hHd-Xa_collapsed"]) [class$="_newSessionContent"] { justify-content: flex-start; gap: 8px; }
-html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"]:not([class~="hHd-Xa_collapsed"]) [class$="_newSessionContent"] > svg { width: 16px; height: 16px; }
-html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"][class~="hHd-Xa_collapsed"] [class$="_newSessionContent"] { gap: 0; }
+html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"]:not(.hHd-Xa_collapsed) [data-omd-nav-part="create"] { padding-inline: 8px; }
+html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"]:not(.hHd-Xa_collapsed) [class$="_newSessionContent"] { justify-content: flex-start; gap: 8px; }
+html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"]:not(.hHd-Xa_collapsed) [class$="_newSessionContent"] > svg { width: 16px; height: 16px; }
+html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"].hHd-Xa_collapsed [class$="_newSessionContent"] { gap: 0; }
 html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"] [role="treeitem"][class*="_projectRow"] { padding-left: 10px; gap: 8px; }
 html[data-omd-layout="glyph-motion"] [data-omd-surface="sidebar"] [role="treeitem"][class*="_sessionRow"] { padding-left: 14px; }
 html[data-omd-layout="glyph-motion"] [data-omd-nav-part="footer"] button[data-collapsed="false"][data-signed-out="true"] {
@@ -80,19 +80,19 @@ html[data-omd-layout="glyph-motion"] [data-omd-nav-part="section-label"] {
   letter-spacing: 2px;
 }
 html[data-omd-layout="glyph-motion"] .wSkVaW_header {
-  min-height: 72px;
-  padding-inline: 30px;
+  min-height: 58px;
+  padding-inline: 24px;
   letter-spacing: .02em;
 }
 html[data-omd-layout="glyph-motion"] [data-composer-card] {
-  padding: 22px 25px 16px;
+  padding: 16px 18px 12px;
   border: 0 !important;
   margin-top: 18px;
   overflow: visible;
 }
 html[data-omd-layout="glyph-motion"] .omd-glyph-caption {
   position: absolute; left: 2px; top: -21px;
-  font: 9px/14px var(--omd-font-mono); color: var(--omd-muted); pointer-events: none;
+  font: 10px/14px var(--omd-font-mono); letter-spacing: .06em; color: var(--omd-muted); pointer-events: none;
 }
 html[data-omd-layout="glyph-motion"] .omd-glyph-caption::before { content: '○  YOUR NEXT MOVE'; }
 html[data-omd-layout="glyph-motion"] [data-composer-card]:focus-within > .omd-glyph-caption::before { content: '●  COMPOSING'; color: var(--omd-accent); }
@@ -100,7 +100,7 @@ html[data-omd-layout="glyph-motion"] [data-composer-input] {
   font-size: 14px;
   line-height: 1.9;
   caret-color: var(--omd-accent);
-  min-height: 64px;
+  min-height: 50px;
 }
 html[data-omd-layout="glyph-motion"] [data-composer-card] :is(button, [role="button"]) {
   color: var(--omd-muted);
@@ -110,11 +110,26 @@ html[data-omd-layout="glyph-motion"] [data-composer-card] button[type="submit"] 
 }
 html[data-omd-layout="glyph-motion"] :is(.Sixlwa_bubble, .tx-cu-user-bubble) {
   color: var(--omd-text);
-  padding: 18px 24px;
+  padding: 13px 18px;
   border-radius: 0;
 }
 html[data-omd-layout="glyph-motion"] [data-chat-flow-kind="assistant-step"] {
-  line-height: 1.9;
+  --omd-h1: 1.4em; --omd-h2: 1.22em; --omd-h3: 1.06em;
+  --omd-prose-leading: 1.72; --omd-heading-tracking: .015em;
+  font-family: var(--omd-font-body);
+}
+html[data-omd-layout="glyph-motion"] .hWmORq_body {
+  & [class*="_markdown_"] { font-family: var(--omd-font-body); }
+  & [class*="_markdown_"] h2::before { content: '▸ '; color: var(--omd-muted); }
+  & [class*="_markdown_"] th { border-bottom: 1px dotted var(--omd-muted) !important; }
+  & [class*="_markdown_"] :is(th,td) { padding-block: 7px; }
+}
+html[data-omd-layout="glyph-motion"] .YDXeBa_hoverContent {
+  --dsw-alias-hovercard-label-primary: var(--omd-text);
+  --dsw-alias-hovercard-label-secondary: var(--omd-muted);
+  --dsw-alias-hovercard-label-tertiary: var(--omd-muted);
+  padding: 10px; outline: 1px dotted var(--omd-muted);
+  background: var(--omd-surface-solid) !important;
 }
 html[data-omd-layout="glyph-motion"] :is(pre, code) {
   font-family: var(--omd-font-mono);
@@ -124,7 +139,7 @@ html[data-omd-layout="glyph-motion"] :is(pre, code) {
 .omd-glyph-canvas { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
 .omd-glyph-brand { display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .omd-glyph-brand[data-glyph-size="small"] { width: 28px; height: 24px; }
-.omd-glyph-brand[data-glyph-size="hero"] { width: min(520px, 65vw); height: 190px; }
+.omd-glyph-brand[data-glyph-size="hero"] { width: min(520px, 65vw); height: 210px; }
 html[data-omd-layout="glyph-motion"] [class*="_heroBrand"],
 html[data-omd-layout="glyph-motion"] [class*="_headline"]:has(.omd-glyph-brand) {
   display: flex;
@@ -152,8 +167,11 @@ html[data-omd-layout="glyph-motion"] [class*="_previewBadge"] {
   letter-spacing: .12em;
 }
 @media (max-width: 700px) {
-  .omd-glyph-brand[data-glyph-size="hero"] { width: 280px; height: 130px; }
-  html[data-omd-layout="glyph-motion"] [data-composer-card] { padding-inline: 18px; }
+  .omd-glyph-brand[data-glyph-size="hero"] { width: min(280px, 88vw); height: 150px; }
+  html[data-omd-layout="glyph-motion"] [class*="_headline"] { font-size: 20px; }
+  html[data-omd-layout="glyph-motion"] .wSkVaW_header { padding: 8px 12px; }
+  html[data-omd-layout="glyph-motion"] [data-composer-card] { padding: 10px 8px 4px; gap: 6px; }
+  html[data-omd-layout="glyph-motion"] [data-composer-input] { min-height: 38px; line-height: 1.6; padding-inline: 12px; }
 }
 
 /* All native/third-party UI chrome shares the character surface. Embedded
@@ -216,11 +234,6 @@ html[data-omd-layout="glyph-motion"] hr { border: 0; height: 12px; background: t
 html[data-omd-layout="glyph-motion"] hr::after { content: '· · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · · ·'; white-space: nowrap; color: var(--omd-border); font: 10px var(--omd-font-mono); }
 html[data-omd-layout="glyph-motion"] ::selection { background: var(--omd-text); color: var(--omd-bg); }
 .omd-glyph-canvas { z-index: 2147483000; }
-.omd-glyph-brand[data-glyph-size="hero"] { height: 210px; }
-@media (max-width: 700px) {
-  .omd-glyph-brand[data-glyph-size="hero"] { height: 150px; }
-  html[data-omd-layout="glyph-motion"] [class*="_headline"] { font-size: 20px; }
-}
 @media (forced-colors: active) {
   html[data-omd-layout="glyph-motion"] { --omd-bg: Canvas; --omd-surface-solid: Canvas; --omd-text: CanvasText; --omd-muted: GrayText; --omd-border: GrayText; --omd-accent: Highlight; }
 }

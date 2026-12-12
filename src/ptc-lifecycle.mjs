@@ -6,6 +6,35 @@ import { PTC_CONTROL_NAMES } from './ptc-control-compat.mjs';
 const currentRun = new AsyncLocalStorage();
 const original = value => value?.[symbols.original] ?? value;
 const registries = new WeakMap();
+const providers = new WeakMap();
+
+// Several scopes may share a provider during hot reload. Dispatch through
+// the scope that created this execution, and release the original descriptor
+// only after the final scope leaves and no outside plugin has taken over.
+function attachProvider(runtime, lifetime) {
+  let bridge = providers.get(runtime);
+  if (!bridge || runtime.run !== bridge.guarded) {
+    const previous = runtime.run, descriptor = Object.getOwnPropertyDescriptor(runtime, 'run');
+    const owners = new Set();
+    function guarded(spec) {
+      const run = currentRun.getStore();
+      if (!run || !owners.has(run.lifetime) || !run.lifetime.runs.has(run)) return previous.call(this, spec);
+      return run.lifetime.invoke(run, previous, this, spec);
+    }
+    Object.defineProperty(runtime, 'run', descriptor?.configurable === false
+      ? { value: guarded } : { configurable: true, writable: true, value: guarded });
+    bridge = { owners, guarded, descriptor };
+    providers.set(runtime, bridge);
+  }
+  bridge.owners.add(lifetime);
+  return () => {
+    if (!bridge.owners.delete(lifetime) || bridge.owners.size) return;
+    if (providers.get(runtime) === bridge) providers.delete(runtime);
+    if (runtime.run !== bridge.guarded) return;
+    if (bridge.descriptor) Object.defineProperty(runtime, 'run', bridge.descriptor);
+    else delete runtime.run;
+  };
+}
 export const currentPtcBudget = () => {
   const run = currentRun.getStore();
   return run ? { budgetMs: run.budget, remainingMs: Math.max(0, run.budget - (performance.now() - run.startedAt)), explicit: run.explicit, adaptive: run.adaptive, defaultMs: run.defaultMs, maximumMs: run.maximumMs } : null;
@@ -22,18 +51,32 @@ const failure = (message, code, pending = false) => ({
 export function installPtcLifecycle(ctx, { cleanupMs = 5000, adaptiveBudgets = () => false } = {}) {
   const registry = original(ctx.tools);
   let shared = registries.get(registry);
-  if (!shared) { shared = { executions: new Map(), runs: new Set(), unowned: {} }; registries.set(registry, shared); }
-  const { executions, runs, unowned } = shared, lifetime = {};
+  if (!shared) { shared = { executions: new Map(), quarantine: new Map(), unowned: {} }; registries.set(registry, shared); }
+  const { executions, quarantine, unowned } = shared;
+  const runs = new Set(), lifetime = { runs, invoke };
   let active = true;
   const ownerOf = exec => exec.agent?.session?.id ?? unowned;
-  const pendingRun = exec => [...runs].find(run => run.owner === ownerOf(exec) && run.closed && run.pending.size
-    && !(exec.parent === undefined && run.controls.has(exec.name)
-      && run.controls.get(exec.name) === ctx.tools.get(exec.name, exec.agent)));
+  const pendingRun = exec => {
+    const pending = quarantine.get(ownerOf(exec));
+    if (!pending) return;
+    for (const run of pending) {
+      if (exec.parent !== undefined || !run.controls.has(exec.name)
+        || run.controls.get(exec.name) !== ctx.tools.get(exec.name, exec.agent)) return run;
+    }
+  };
   const runOf = exec => executions.get(exec.token) ?? executions.get(exec.parent);
   const collect = run => {
-    if (!run.closed || run.pending.size) return;
+    if (!run.closed) return;
+    const pending = quarantine.get(run.owner);
+    if (run.pending.size) {
+      if (pending) pending.add(run);
+      else quarantine.set(run.owner, new Set([run]));
+      return;
+    }
+    if (pending?.delete(run) && !pending.size) quarantine.delete(run.owner);
     runs.delete(run);
-    for (const token of run.tokens) executions.delete(token);
+    run.signal.removeEventListener('abort', run.aborted);
+    for (const token of run.tokens) if (executions.get(token) === run) executions.delete(token);
   };
   const stopped = (run, prior) => {
     const reason = run.signal.reason;
@@ -57,7 +100,7 @@ export function installPtcLifecycle(ctx, { cleanupMs = 5000, adaptiveBudgets = (
       { code: 'OMD_PTC_TIMEOUT' })), Math.max(0, run.budget - (performance.now() - run.startedAt)));
   };
   const begin = exec => {
-    if (exec.name !== 'run_code') return;
+    if (!active || exec.name !== 'run_code') return;
     const timeout = ctx.get('ptcRuntime')?.timeout, requested = exec.arguments?.timeoutMs;
     // Other providers keep their own unsupported/unbounded contract. Invalid
     // arguments still receive native validation, including a null timeout.
@@ -69,8 +112,8 @@ export function installPtcLifecycle(ctx, { cleanupMs = 5000, adaptiveBudgets = (
       adaptiveRequested: requested === undefined && adaptiveBudgets(exec.agent?.session), childBudget: 0, pending: new Set(),
       tokens: new Set([exec.token]), closed: false, root: exec.token, lifetime,
       controls: new Map(PTC_CONTROL_NAMES.map(name => [name, ctx.tools.get(name, exec.agent)]).filter(([, tool]) => tool !== undefined)) };
-    const aborted = () => { run.abortedAt = performance.now(); };
-    if (run.signal.aborted) aborted(); else run.signal.addEventListener('abort', aborted, { once: true });
+    run.aborted = () => { run.abortedAt = performance.now(); };
+    if (run.signal.aborted) run.aborted(); else run.signal.addEventListener('abort', run.aborted, { once: true });
     executions.set(exec.token, run); runs.add(run); arm(run);
     return run;
   };
@@ -106,7 +149,7 @@ export function installPtcLifecycle(ctx, { cleanupMs = 5000, adaptiveBudgets = (
     const blockedBy = pendingRun(exec);
     if (blockedBy) { const result = blocked(); return { kind: 'deny', reason: result.error.message, info: result.error.info }; }
     const run = runOf(exec) ?? begin(exec);
-    if (!run) return next();
+    if (run?.lifetime !== lifetime) return next();
     executions.set(exec.token, run); run.tokens.add(exec.token);
     try {
       const decision = await bounded(run, next, 0);
@@ -124,7 +167,7 @@ export function installPtcLifecycle(ctx, { cleanupMs = 5000, adaptiveBudgets = (
 
   ctx.on('tools/execute', async (exec, next) => {
     const run = runOf(exec) ?? begin(exec);
-    if (!run) return next();
+    if (run?.lifetime !== lifetime) return next();
     const root = exec.token === run.root;
     if (!root) {
       const budgets = [exec.arguments?.timeoutMs, exec.arguments?.timeout_ms, ctx.tools.get(exec.name, exec.agent)?.timeoutMs]
@@ -156,7 +199,7 @@ export function installPtcLifecycle(ctx, { cleanupMs = 5000, adaptiveBudgets = (
 
   ctx.on('tools/post-execute', async (exec, _result, next) => {
     const run = runOf(exec);
-    if (!run) return next();
+    if (run?.lifetime !== lifetime) return next();
     try { return await bounded(run, next, cleanupMs, run.signal, true); }
     catch (error) {
       if (!run.signal.aborted) throw error;
@@ -167,48 +210,37 @@ export function installPtcLifecycle(ctx, { cleanupMs = 5000, adaptiveBudgets = (
   }, { global: true, prepend: true });
   ctx.on('tools/ptc-dispatch-log', async (dispatch, next) => {
     const run = runOf(dispatch.exec);
-    if (!run) return next();
+    if (run?.lifetime !== lifetime) return next();
     try { return await bounded(run, next, cleanupMs, run.signal, true); }
     catch (error) { if (!run.signal.aborted) throw error; return dispatch.content; }
   }, { global: true, prepend: true });
   ctx.on('tools/result', exec => {
     const run = runOf(exec);
-    if (!run || exec.token !== run.root) return;
+    if (run?.lifetime !== lifetime || exec.token !== run.root) return;
     clearTimeout(run.timer); run.closed = true; collect(run);
   }, { global: true });
 
+  async function invoke(run, previous, receiver, spec) {
+    const signal = spec.signal ? AbortSignal.any([spec.signal, run.signal]) : run.signal;
+    // A resolved millisecond deadline is the provider's public contract.
+    // The native worker retains the hard maximum; the shared signal owns
+    // the adaptive default. Explicit caller deadlines are never extended.
+    const outer = !run.runtimeStarted; run.runtimeStarted = true;
+    if (outer) run.adaptive = run.adaptiveRequested && Number.isFinite(spec.timeoutMs) && spec.timeoutMs > 0;
+    const resolved = outer && run.adaptive ? { ...spec, timeoutMs: run.maximumMs, signal } : { ...spec, signal };
+    try { return await bounded(run, () => previous.call(receiver, resolved), cleanupMs, signal); }
+    catch (error) {
+      if (!signal.aborted) throw error;
+      if (!run.signal.aborted) run.controller.abort(signal.reason);
+      return { logs: [], error: { kind: 'abort', message: stopped(run).error.message } };
+    }
+  }
   ctx.inject(['ptcRuntime'], scope => {
-    const runtime = original(scope.ptcRuntime), previous = runtime.run;
-    const descriptor = Object.getOwnPropertyDescriptor(runtime, 'run');
-    let mounted = true;
-    const guarded = async function (spec) {
-      const run = currentRun.getStore();
-      if (!mounted || !active || !run || !runs.has(run)) return previous.call(this, spec);
-      const signal = spec.signal ? AbortSignal.any([spec.signal, run.signal]) : run.signal;
-      // A resolved millisecond deadline is the provider's public contract.
-      // The native worker retains the hard maximum; the shared signal owns
-      // the adaptive default. Explicit caller deadlines are never extended.
-      const outer = !run.runtimeStarted; run.runtimeStarted = true;
-      if (outer) run.adaptive = run.adaptiveRequested && Number.isFinite(spec.timeoutMs) && spec.timeoutMs > 0;
-      const resolved = outer && run.adaptive ? { ...spec, timeoutMs: run.maximumMs, signal } : { ...spec, signal };
-      try { return await bounded(run, () => previous.call(this, resolved), cleanupMs, signal); }
-      catch (error) {
-        if (!signal.aborted) throw error;
-        if (!run.signal.aborted) run.controller.abort(signal.reason);
-        return { logs: [], error: { kind: 'abort', message: stopped(run).error.message } };
-      }
-    };
-    Object.defineProperty(runtime, 'run', { configurable: true, writable: true, value: guarded });
-    scope.effect(() => () => {
-      mounted = false;
-      if (runtime.run !== guarded) return;
-      if (descriptor) Object.defineProperty(runtime, 'run', descriptor); else delete runtime.run;
-    });
+    scope.effect(() => attachProvider(original(scope.ptcRuntime), lifetime));
   });
   ctx.effect(() => () => {
     active = false;
     for (const run of runs) {
-      if (run.lifetime !== lifetime) continue;
       clearTimeout(run.timer);
       run.closed = true;
       run.controller.abort(new Error('PTC lifecycle owner disposed'));

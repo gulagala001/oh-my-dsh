@@ -23,45 +23,59 @@ function turnStatus(outcome) {
 }
 export function collectAgents(rootId, state, statuses) {
   const rows = [], seen = new Set([rootId]), parents = [], teams = [], discoveredWorkflows = new Map();
-  function visit(parentId, depth, inherited) {
+  function frame(parentId, depth, inherited) {
     parents.push(parentId);
     const values = projection(state, parentId), team = values.agentTeam;
     const workflowMembers = new Map();
     for (const stored of values.omdOverview?.workflows ?? []) {
       const node = { ...stored, ownerId: parentId };
-      discoveredWorkflows.set(node.id, node);
+      // Run identifiers are scoped to the owning session. An imported fork
+      // can retain the original run id while presenting its own members.
+      node.groupId = JSON.stringify([parentId, node.id]);
+      discoveredWorkflows.set(node.groupId, node);
       for (const phase of node.data.phases ?? []) for (const member of phase.members ?? []) if (member.childId) workflowMembers.set(member.childId, { node, phase, member });
     }
     if (team?.enabled && (team.tasks?.length || team.failure)) teams.push({ id: parentId, team });
     const members = new Map((team?.members ?? []).filter(m => m.role !== 'lead').map(m => [m.id, m]));
     const catalog = new Map((values.subagentCatalog ?? []).map(child => [child.id, child]));
     for (const member of members.values()) if (!catalog.has(member.id)) catalog.set(member.id, { id: member.id, label: member.name, mode: member.phase === 'active' ? 'continuable' : 'unknown' });
-    for (const child of catalog.values()) {
-      if (seen.has(child.id)) continue;
-      seen.add(child.id);
-      const member = members.get(child.id), workflow = workflowMembers.get(child.id), summary = state.byId?.[child.id];
-      const childValues = projection(state, child.id), timing = childValues.subagentTiming;
-      const running = statuses?.get(child.id)?.running ?? summary?.running ?? false;
-      const outcome = childValues.omdOverview?.outcome;
-      const currentStatus = turnStatus(outcome);
-      const status = member?.phase === 'provisioning' ? 'provisioning' : member?.phase === 'failed' ? 'failed'
-        : running ? 'running' : currentStatus ?? (workflow && ['failed', 'cancelled', 'interrupted'].includes(workflow.member.status) ? workflow.member.status
-        : timing?.lastTurnCompleted === true ? 'completed' : timing?.lastTurnCompleted === false ? 'interrupted' : child.mode === 'external' ? 'external' : 'idle');
-      const group = member || team?.enabled && !workflow ? { kind: 'team', id: parentId, label: 'Agent Team' }
-        : workflow ? { kind: 'workflow', id: workflow.node.id, label: workflow.node.data.name, phase: workflow.phase.phase } : inherited;
-      rows.push({ ...child, parentId, depth, mode: childValues.subagent?.mode ?? child.mode,
-        label: member?.name || workflow?.member.label?.trim() || childValues.subagent?.label || child.label || child.name || summary?.title || child.id,
-        group, status, timing, model: childValues.modelSelection?.lastUsed, preview: childValues.omdOverview?.activity || summary?.title,
-        error: member?.error, available: member?.phase !== 'provisioning' && member?.phase !== 'failed', color: whaleColor(child.id) });
-      if (child.mode !== 'external' && member?.phase !== 'provisioning' && member?.phase !== 'failed') visit(child.id, depth + 1, group);
-    }
+    return { parentId, depth, inherited, team, workflowMembers, members, children: catalog.values() };
   }
-  visit(rootId, 0, { kind: 'ordinary', id: rootId, label: '普通子代理' });
+  // Preserve depth-first catalog order without consuming the JS call stack.
+  const stack = [frame(rootId, 0, { kind: 'ordinary', id: rootId, label: '普通子代理' })];
+  const active = [];
+  let completed = 0;
+  while (stack.length) {
+    const { children, parentId, depth, inherited, team, members, workflowMembers } = stack.at(-1);
+    const { done, value: child } = children.next();
+    if (done) { stack.pop(); continue; }
+    if (!child?.id || seen.has(child.id)) continue;
+    seen.add(child.id);
+    const member = members.get(child.id), workflow = workflowMembers.get(child.id), summary = state.byId?.[child.id];
+    const childValues = projection(state, child.id), timing = childValues.subagentTiming;
+    const mode = childValues.subagent?.mode ?? child.mode;
+    const running = statuses?.get(child.id)?.running ?? summary?.running ?? false;
+    const outcome = childValues.omdOverview?.outcome;
+    const currentStatus = turnStatus(outcome);
+    const status = member?.phase === 'provisioning' ? 'provisioning' : member?.phase === 'failed' ? 'failed'
+      : running ? 'running' : currentStatus ?? (workflow && ['failed', 'cancelled', 'interrupted'].includes(workflow.member.status) ? workflow.member.status
+      : timing?.lastTurnCompleted === true ? 'completed' : timing?.lastTurnCompleted === false ? 'interrupted' : mode === 'external' ? 'external' : 'idle');
+    const group = member || team?.enabled && !workflow ? { kind: 'team', id: parentId, label: 'Agent Team' }
+      : workflow ? { kind: 'workflow', id: workflow.node.groupId, label: workflow.node.data.name, phase: workflow.phase.phase } : inherited;
+    const row = { ...child, parentId, depth, mode,
+      label: member?.name || workflow?.member.label?.trim() || childValues.subagent?.label || child.label || child.name || summary?.title || child.id,
+      group, status, timing, model: childValues.modelSelection?.lastUsed, preview: childValues.omdOverview?.activity || summary?.title,
+      error: member?.error, available: member?.phase !== 'provisioning' && member?.phase !== 'failed', color: whaleColor(child.id) };
+    rows.push(row);
+    if (status === 'running' || status === 'provisioning') active.push(row);
+    if (status === 'completed') completed++;
+    if (mode !== 'external' && row.available) stack.push(frame(child.id, depth + 1, group));
+  }
   const projectionIssues = parents.flatMap(id => {
     const snapshot = state.projectionsBySession?.[id], phase = snapshot?.state ?? 'idle';
-    if (phase === 'ready' && snapshot.values.omdOverview) return [];
+    if (phase === 'ready' && snapshot.values?.omdOverview) return [];
     return [{ id, state: phase, error: snapshot?.error?.message }];
   });
   return { rows, parents, teams, projectionIssues, workflows: [...discoveredWorkflows.values()],
-    active: rows.filter(row => ['running', 'provisioning'].includes(row.status)), completed: rows.filter(row => row.status === 'completed').length };
+    active, completed };
 }

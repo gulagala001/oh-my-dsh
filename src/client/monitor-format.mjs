@@ -4,10 +4,11 @@ export const kindNames = {
   dream: 'Dream', dreamSession: '会话记忆', dreamProject: '项目记忆', dreamGlobal: '全局记忆', promptOptimizer: '提示词优化',
   background: '记忆消化（历史）', recall: '记忆检索（历史）', state: '状态提炼（历史）', curation: '记忆整理（历史）', surgeon: '上下文整理（历史）', probeAsk: '探针出题（历史）', probeAnswer: '探针作答（历史）',
 };
-export const kindLabel = kind => kindNames[kind] || kind || '未归类';
+export const kindLabel = kind => Object.hasOwn(kindNames, kind) ? kindNames[kind] : kind || '未归类';
 export const known = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 export const number = value => known(value) ? value : 0;
-export const fmt = value => known(value) ? value.toLocaleString('zh-CN') : '—';
+const decimal = new Intl.NumberFormat('zh-CN');
+export const fmt = value => known(value) ? decimal.format(value) : '—';
 export const compact = value => { if (!known(value)) return '—'; const n = value; return n >= 1e6 ? `${(n / 1e6).toFixed(2).replace(/0$/, '').replace(/\.$/, '')}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, '')}k` : fmt(n); };
 const inputBuckets = ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens'];
 const sumKnown = (metric, keys) => keys.some(key => known(metric?.[key])) ? keys.reduce((sum, key) => sum + number(metric?.[key]), 0) : undefined;
@@ -22,12 +23,17 @@ export const tokenPartial = metric => known(metric?.totalUnreported) ? metric.to
   || !known(metric?.totalTokens) && (inputPartial(metric) || !known(metric?.outputTokens));
 // A rounded-up number after ≥ would overstate the known lower bound.
 const boundCompact = value => !known(value) ? '—' : value >= 1e6 ? `${Math.floor(value / 1e4) / 100}M` : value >= 1e3 ? `${Math.floor(value / 100) / 10}k` : fmt(value);
-export const tokenAmount = (metric, format = compact) => known(tokens(metric)) ? `${tokenPartial(metric) ? '≥' : ''}${tokenPartial(metric) && format === compact ? boundCompact(tokens(metric)) : format(tokens(metric))}` : '未返回';
+export function tokenAmount(metric, format = compact) {
+  const amount = tokens(metric);
+  if (!known(amount)) return '未返回';
+  const partial = tokenPartial(metric);
+  return (partial ? '≥' : '') + (partial && format === compact ? boundCompact(amount) : format(amount));
+}
 const cacheSample = metric => {
   if (Object.hasOwn(metric || {}, 'cacheMeasuredCalls')) return number(metric.cacheMeasuredCalls) > 0
     ? { total: metric.cacheMeasuredInputTokens, read: metric.cacheMeasuredReadTokens } : {};
   const total = exactInput(metric), read = metric?.cacheReadTokens, buckets = sumKnown(metric, inputBuckets);
-  if (inputPartial(metric) || number(metric?.cacheUnreported) || buckets > total
+  if (!known(total) || number(metric?.inputUnreported) || number(metric?.cacheUnreported) || buckets > total
     || inputBuckets.every(key => known(metric?.[key])) && buckets !== total
     || known(metric?.totalTokens) && known(metric?.outputTokens) && metric.totalTokens < metric.outputTokens) return {};
   return { total, read };
@@ -60,7 +66,17 @@ export const duration = value => {
   return seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`
     : seconds >= 60 ? `${Math.floor(seconds / 60)}m ${seconds % 60}s` : `${(value / 1000).toFixed(1)}s`;
 };
-export const date = at => { const value = new Date(at); return at && Number.isFinite(value.getTime()) ? value.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '—'; };
+export function dateFormatter(options) {
+  let formatter;
+  return at => {
+    if (at == null || at === '') return '—';
+    const value = new Date(at);
+    if (!Number.isFinite(value.getTime())) return '—';
+    formatter ??= new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', ...options });
+    return formatter.format(value);
+  };
+}
+export const date = dateFormatter({ month: 'numeric', day: 'numeric' });
 export const bucketAmount = (metric, key, format = fmt) => {
   const counter = { inputTokens: 'inputBucketUnreported', cacheReadTokens: 'cacheUnreported', cacheWriteTokens: 'cacheWriteUnreported', outputTokens: 'outputUnreported' }[key];
   const partial = number(metric?.[counter]) > 0, value = metric?.[key];

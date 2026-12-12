@@ -6,11 +6,11 @@ export const USAGE_FIELDS = Object.freeze(['inputTokens', 'outputTokens', 'cache
 export const tokenNumber = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 export function reportedUsage(usage, hasOutput = false) {
   if (usage?.measurement === 'unknown') return null;
-  const values = USAGE_FIELDS.map(key => tokenNumber(usage?.[key]));
-  if (!values.some(value => value !== null)) return null;
-  // Legacy pi-ai initializes all counters before receiving a provider receipt.
-  // Explicit measured metadata takes precedence, including a genuine zero.
-  if (usage?.measurement !== 'reported' && hasOutput && values.every(value => value === null || value === 0)) return null;
+  if (!usage) return null;
+  // Legacy clients initialize counters before receiving any receipt. An
+  // explicit measurement still takes precedence, including a genuine zero.
+  const min = hasOutput && usage.measurement !== 'reported' ? 1 : 0;
+  if (!USAGE_FIELDS.some(key => (tokenNumber(usage[key]) ?? -1) >= min)) return null;
   // A nonempty response cannot prove the SDK's zero output initializer. Its
   // derived total cannot prove a complete charge either; retain known input.
   if(usage?.measurement!=='reported'&&hasOutput&&usage?.outputTokens===0)
@@ -19,30 +19,24 @@ export function reportedUsage(usage, hasOutput = false) {
 }
 export function usageReceipt(raw, { hasOutput = false } = {}) {
   const usage = reportedUsage(raw, hasOutput);
-  const buckets = Object.fromEntries(USAGE_FIELDS.map(key => [key, tokenNumber(usage?.[key])]));
-  const inputKeys = ['inputTokens', 'cacheReadTokens', 'cacheWriteTokens'];
-  const knownInput = inputKeys.some(key => buckets[key] !== null) ? inputKeys.reduce((n,key) => n + (buckets[key] ?? 0), 0) : null;
-  const splitInput = inputKeys.every(key => buckets[key] !== null) ? knownInput : null;
-  const output = buckets.outputTokens, reportedTotal = buckets.totalTokens;
-  const derivedInput = reportedTotal !== null && output !== null && reportedTotal >= output ? reportedTotal - output : null;
-  const invalid = raw && raw.measurement !== 'unknown' && USAGE_FIELDS.some(key=>raw[key]!=null&&tokenNumber(raw[key])===null);
-  const inconsistent = Boolean(invalid) || (reportedTotal !== null && knownInput !== null && knownInput + (output ?? 0) > reportedTotal) || (reportedTotal !== null && output !== null && reportedTotal < output)
-    || (derivedInput !== null && knownInput !== null && knownInput > derivedInput)
-    || (derivedInput !== null && splitInput !== null && derivedInput !== splitInput)
-    || (buckets.reasoningTokens !== null && output !== null && buckets.reasoningTokens > output);
-  const input = inconsistent ? null : derivedInput ?? splitInput;
-  const total = inconsistent ? null : reportedTotal ?? (input !== null && output !== null ? input + output : null);
-  const knownTotal = total ?? (knownInput !== null || output !== null ? (knownInput ?? 0) + (output ?? 0) : null);
-  const complete = total !== null && input !== null && output !== null;
-  return Object.freeze({ ...buckets, totalTokens: total, inputTotalTokens: input,
-    knownInputTokens: inconsistent ? null : input ?? knownInput, knownTotalTokens: inconsistent ? null : knownTotal,
-    complete, inconsistent, precision: inconsistent ? 'inconsistent' : total !== null ? 'reported' : knownTotal !== null ? 'lower-bound' : 'unknown' });
+  const inputTokens = tokenNumber(usage?.inputTokens), outputTokens = tokenNumber(usage?.outputTokens);
+  const cacheReadTokens = tokenNumber(usage?.cacheReadTokens), cacheWriteTokens = tokenNumber(usage?.cacheWriteTokens);
+  const reasoningTokens = tokenNumber(usage?.reasoningTokens), total = tokenNumber(usage?.totalTokens);
+  const row = measureRowUsage(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens, total);
+  const inconsistent = !row.valid || Boolean(raw && raw.measurement !== 'unknown'
+    && USAGE_FIELDS.some(key => raw[key] != null && tokenNumber(raw[key]) === null));
+  const inputTotalTokens = inconsistent ? null : row.inputTotal;
+  const totalTokens = inconsistent ? null : total ?? (inputTotalTokens !== null && outputTokens !== null ? inputTotalTokens + outputTokens : null);
+  const knownTotalTokens = inconsistent ? null : row.knownTotal;
+  return Object.freeze({ inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens, totalTokens, inputTotalTokens,
+    knownInputTokens: inconsistent ? null : row.knownInput, knownTotalTokens,
+    complete: totalTokens !== null && inputTotalTokens !== null && outputTokens !== null,
+    inconsistent, precision: inconsistent ? 'inconsistent' : totalTokens !== null ? 'reported' : knownTotalTokens !== null ? 'lower-bound' : 'unknown' });
 }
-export const usageFields = usage => {
+export function usageFields(usage) {
   const receipt = usageReceipt(usage);
-  if(receipt.inconsistent)return Object.fromEntries(USAGE_FIELDS.map(key=>[key,null]));
-  return Object.fromEntries(USAGE_FIELDS.map(key => [key, key === 'totalTokens' ? tokenNumber(usage?.totalTokens) ?? receipt.totalTokens : tokenNumber(usage?.[key])]));
-};
+  return Object.fromEntries(USAGE_FIELDS.map(key => [key, receipt.inconsistent ? null : receipt[key]]));
+}
 
 // Additive projection of one receipt. Unknown buckets contribute a known
 // subtotal and an uncovered-call count; cache numerator/denominator always
@@ -75,4 +69,28 @@ export function usageTotalsView(totals) {
       if(totals[missing]===totals.calls)view[field]=null;
   }
   return view;
+}
+
+function isValidBucket(v) { return v === null || (Number.isSafeInteger(v) && v >= 0); }
+
+// Shared by the live receipt path and the streaming ledger. Reasoning is
+// included in output and provides a lower bound only when output is absent.
+export function measureRowUsage(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, reasoningTokens, totalTokens, out = {}) {
+  const bucketsValid = isValidBucket(inputTokens) && isValidBucket(outputTokens) && isValidBucket(cacheReadTokens)
+    && isValidBucket(cacheWriteTokens) && isValidBucket(reasoningTokens) && isValidBucket(totalTokens);
+  const subtotal = bucketsValid ? (inputTokens ?? 0) + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0) : 0;
+  const output = outputTokens ?? reasoningTokens;
+  const lower = bucketsValid ? subtotal + (output ?? 0) : 0;
+  const split = inputTokens !== null && cacheReadTokens !== null && cacheWriteTokens !== null;
+  const valid = bucketsValid && lower <= (totalTokens ?? Number.MAX_SAFE_INTEGER)
+    && (totalTokens === null || outputTokens === null || !split || lower === totalTokens)
+    && (reasoningTokens === null || outputTokens === null || reasoningTokens <= outputTokens);
+  const inputTotal = !valid ? null : totalTokens !== null && outputTokens !== null ? totalTokens - outputTokens : split ? subtotal : null;
+  const hasInput = inputTokens !== null || cacheReadTokens !== null || cacheWriteTokens !== null;
+  out.valid = valid;
+  out.inputTotal = inputTotal;
+  out.knownInput = !valid ? null : inputTotal ?? (hasInput ? subtotal : null);
+  out.knownTotal = !valid ? null : totalTokens ?? (hasInput || output !== null ? lower : null);
+  out.cacheMeasured = inputTotal !== null && inputTotal > 0 && cacheReadTokens !== null;
+  return out;
 }

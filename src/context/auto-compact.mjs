@@ -1,5 +1,5 @@
-import { hash, activeRecords, createSurfaceIndex, liveSpan, candidateInput, decodeResult, validatePrepared, newRecord, backlogView } from './core.mjs';
-import { preparationRequest, preparationEvents } from './input-budget.mjs';
+import { hash, activeRecords, createSurfaceIndex, liveSpan, decodeResult, validatePrepared, newRecord, backlogView } from './core.mjs';
+import { preparationPlan } from './input-budget.mjs';
 import { SUMMARY_PROMPT_VERSION, PREPARE_TOOL } from './prompts.mjs';
 import { decodeCachedPreparation } from './cached-preparation.mjs';
 import { cachedRouteKey } from './request-snapshots.mjs';
@@ -126,20 +126,15 @@ export class AutoCompaction {
         }
         current();
         if (this.used(session) < this.threshold(session,cfg)) break;
-        const events = preparationEvents(p, agent, s, preparation);
-        if (!events) break;
-        const inputs = candidateInput(session, events, cfg.digestLookback);
-        inputs.target_characters = cfg.summaryTargetChars;
-        if (s.failures.autoCompact?.details) {
-          inputs.previous_rejection = s.failures.autoCompact.message;
-          inputs.previous_rejection_details = s.failures.autoCompact.details;
-        }
+        const plan = preparationPlan(p, agent, s, preparation, { rejection: s.failures.autoCompact?.details ? s.failures.autoCompact : null });
+        if (!plan) break;
+        const { events, inputs, request } = plan;
         const cached = cfg.memoryCacheEnabled ? p.cachedPreparation.build(agent, events, inputs, { bounded: s.failures.autoCompact?.boundedPreparation }) : null;
         // Cache reuse may improve cost, but cannot block a safety compression.
         let reply;
         if (cached) reply = await p.cachedPreparation.call(agent, cached, controller, activeSignal);
         else {
-          reply = await p.call(agent, 'prepare', preparationRequest(p, agent, inputs, cfg), activeSignal);
+          reply = await p.call(agent, 'prepare', request, activeSignal);
         }
         current();
         const prepared = validatePrepared(cached ? decodeCachedPreparation(reply) : decodeResult(reply, PREPARE_TOOL.name), inputs.decision_sources);

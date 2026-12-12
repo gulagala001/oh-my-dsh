@@ -27,14 +27,20 @@ function holdClientGraph(loader) {
   };
 }
 
+const parentEntry = entry => untrace(entry.parent?.ctx?.fiber?.entry ?? entry.parent?.tree?.ctx?.fiber?.entry);
+
 export function entryIsRegistered(entry) {
-  const seen = new Set();
-  for (let current = untrace(entry); current; current = untrace(current.parent?.tree?.ctx?.fiber?.entry)) {
+  let current = untrace(entry), seen;
+  if (!current) return false;
+  for (;;) {
+    if (untrace(current.parent?.tree?.store?.[current.options?.id]) !== current) return false;
+    const parent = parentEntry(current);
+    if (!parent) return true;
+    seen ??= new Set();
     if (seen.has(current)) return false;
     seen.add(current);
-    if (untrace(current.parent?.tree?.store?.[current.options?.id]) !== current) return false;
+    current = parent;
   }
-  return true;
 }
 
 // DSH's iterator snapshots Object.values before yielding. A concurrent teardown
@@ -63,7 +69,12 @@ export function bindLiveLoaderEntries(loader) {
       // and saves the whole effective tree. An intentional removal must not
       // materialize bundle patches in the user's cordis.yml. Keep the original
       // options untouched, including group rows and failed-update rollback.
-      const guard = { value: true, writable: true, enumerable: original?.enumerable ?? false, configurable: true };
+      // A concurrent write of true must also transfer ownership to its
+      // writer, even though it equals the guard's temporary value.
+      const guard = { enumerable: original?.enumerable ?? false, configurable: true, get: () => true,
+        set(value) {
+          Object.defineProperty(this, 'disabled', { value, writable: true, configurable: true, enumerable: guard.enumerable });
+        } };
       Object.defineProperty(entry, 'disabled', guard);
       state = { original, guard, count: 0 }; retiringEntries.set(entry, state);
     }
@@ -83,7 +94,7 @@ export function bindLiveLoaderEntries(loader) {
     for (let current = untrace(entry); current && !seen.has(current);) {
       if (current === ancestor) return true;
       seen.add(current);
-      current = untrace(current.parent?.ctx?.fiber?.entry ?? current.parent?.tree?.ctx?.fiber?.entry);
+      current = parentEntry(current);
     }
     return false;
   }
@@ -92,11 +103,18 @@ export function bindLiveLoaderEntries(loader) {
     if (!active || !group || groups.has(group) || typeof group.remove !== 'function') return;
     const originalRemove = group.remove, own = Object.getOwnPropertyDescriptor(group, 'remove');
     function remove(id, ...args) {
-      const entry = untrace(this.tree?.store?.[id]);
-      const fiber = entry?.fiber;
-      // A group/include's children can dispose before their own remove method
-      // runs. Protect the existing descendants before starting the parent.
-      const retiring = entry ? [...new Set([entry, ...original.call(loader)].map(untrace))].filter(value => belongsTo(value, entry)) : [];
+      const entry = active && untrace(this.tree?.store?.[id]);
+      // Cordis stores every group in a tree-wide ledger. A sibling can
+      // see the id but cannot dispose the fiber owned by another group.
+      if (!entry || untrace(entry.parent) !== untrace(this)) return originalRemove.call(this, id, ...args);
+      const fiber = entry.fiber;
+      // A known leaf has no descendants. Older loaders without these two
+      // fields still need the ancestry scan before retiring a group.
+      const retiring = [entry];
+      if (entry.subgroup || entry.subtree || !('subgroup' in entry && 'subtree' in entry)) {
+        for (const candidate of new Set([...original.call(loader)].map(untrace)))
+          if (candidate !== entry && belongsTo(candidate, entry)) retiring.push(candidate);
+      }
       const restores = retiring.map(retire);
       for (const value of retiring) removing.set(value, (removing.get(value) || 0) + 1);
       let task;
@@ -136,6 +154,7 @@ export function bindLiveLoaderEntries(loader) {
     let tail = Promise.resolve();
     const serialized = untrace(group.tree?.root) === group && group.tree?.filename && typeof originalUpdate === 'function';
     function update(config, ...args) {
+      if (!active) return originalUpdate.call(this, config, ...args);
       const task = tail.then(async () => {
         const oldConfig = [...group.data], before = new Map(oldConfig.map(row => [row.id, row]));
         const after = new Map(config.map(row => [row.id, row]));
@@ -217,7 +236,7 @@ export function bindLiveLoaderEntries(loader) {
 }
 
 export function installLoaderLifecycleCompatibility(ctx) {
-  const root = ctx.root, loader = ctx.loader;
+  const root = (ctx[Symbol.for('cordis.root')] ?? ctx.root), loader = ctx.loader;
   if (root[installed]) return;
   // The compatibility belongs to the host lifetime: it must still protect the
   // audit which runs after this OMD instance has been unloaded.

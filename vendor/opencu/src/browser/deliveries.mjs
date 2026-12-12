@@ -24,7 +24,9 @@ export async function createDeliveryStore(dataDir) {
   catch (error) { if (error.code !== 'ENOENT') throw error; }
   if (!Array.isArray(records)) throw new Error('Invalid delivery index');
   records = records.map(record => record.status === 'pending' ? {...record, status: 'interrupted'} : record);
-  let tail = Promise.resolve();
+  let tail = Promise.resolve(), indexById, indexBySource;
+  const byId = () => indexById ??= new Map(records.map(record => [record.id, record]));
+  const bySource = () => indexBySource ??= Map.groupBy(records, record => record.sourceId);
   const pending = new Set(), imports = new Map(), uncommitted = new Map();
   function update(record) {
     const work = tail.then(async () => {
@@ -34,6 +36,7 @@ export async function createDeliveryStore(dataDir) {
         await writeFile(temporary, JSON.stringify(next, null, 2), {mode: 0o600});
         await rename(temporary, index);
         records = next;
+        indexById = indexBySource = undefined;
       } finally { await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
     });
     tail = work.catch(() => {});
@@ -122,13 +125,14 @@ export async function createDeliveryStore(dataDir) {
       await unlink(path + '.part').catch(e => { if (e.code !== 'ENOENT') throw e; });
       await update({...record, status: 'failed', error: error.message});
     }
-    return records.find(item => item.id === id);
+    return structuredClone(byId().get(id));
   }
   return {
-    importFile(sourcePath, metadata) {
-      if (imports.has(metadata.sourceId)) return imports.get(metadata.sourceId);
+    importFile(sourcePath, input) {
+      const metadata = structuredClone(input);
+      if (imports.has(metadata.sourceId)) return imports.get(metadata.sourceId).then(value => structuredClone(value));
       const work = (async () => {
-        const existing = records.find(record => record.sourceId === metadata.sourceId && record.status === 'complete');
+        const existing = bySource().get(metadata.sourceId)?.find(record => record.status === 'complete');
         if (existing) {
           const copied = uncommitted.get(metadata.sourceId);
           if (copied) await forgetImport(copied);
@@ -170,7 +174,7 @@ export async function createDeliveryStore(dataDir) {
       })();
       imports.set(metadata.sourceId, work); pending.add(work);
       work.finally(() => { imports.delete(metadata.sourceId); pending.delete(work); }).catch(() => {});
-      return work;
+      return work.then(value => structuredClone(value));
     },
     capture(download, targetId) {
       const work = save(download, targetId);
@@ -178,9 +182,11 @@ export async function createDeliveryStore(dataDir) {
       work.finally(() => pending.delete(work)).catch(() => {});
       return work;
     },
-    async list() {
+    async list({ id, sourceId } = {}) {
       await tail;
-      return Promise.all(records.map(async record => {
+      const selected = id === undefined && sourceId === undefined ? records :
+        [...new Set([id === undefined ? null : byId().get(id), ...(sourceId === undefined ? [] : bySource().get(sourceId) ?? [])].filter(Boolean))];
+      return Promise.all(selected.map(async record => {
         if (record.status !== 'complete') return {...record};
         const absolute = resolve(record.path);
         if (!absolute.startsWith(`${directory}${sep}`)) return {...record, status: 'invalid'};

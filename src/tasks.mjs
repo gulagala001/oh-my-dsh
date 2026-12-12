@@ -2,8 +2,8 @@ import { executeNativeTool } from "./host/native-tool-call.mjs";
 import { checkedTool } from './tool-contract.mjs';
 import { promptText } from './cc-adaptation/texts.mjs';
 import { z } from 'zod';
-import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools';
-import { renderToolsSdk, renderToolsSdkPy } from '@deepseek-ai/dsh-tool-executor-ptc';
+import { todoContract, verificationContract } from './task-contracts.mjs';
+import { toolView } from './host/tool-view.mjs';
 import { beforeToolResolution, presentationTools } from './host/prompt-provider.mjs';
 import { randomUUID } from 'node:crypto';
 import { createTodoStore } from './todolist.mjs';
@@ -13,81 +13,10 @@ import { currentDirectory } from './working-directory.mjs';
 import { scopeOf } from '@deepseek-ai/dsh-scope';
 import { taskVerificationEnabled, withoutTaskVerification } from './task-verification.mjs';
 
-const TASK_ENTRY_SCHEMA = { type: 'object', properties: {
-  id: { type: 'string', description: 'Required for edit: the existing task ID. Omit for excerpt/add.' },
-  title: { type: 'string', description: 'Required for excerpt/add. For edit, omit to preserve the existing title.' },
-  anchor: { oneOf: [{ type: 'object', properties: {
-    excerpt: { type: 'string', description: 'Existing excerpt ID for add/edit when needed to disambiguate.' },
-    from: { type: 'string', description: 'Opening words copied from inside the excerpt.' },
-    to: { type: 'string', description: 'Closing words copied from inside the same excerpt.' },
-  }, required: ['from', 'to'] }, { type: 'null' }], description: 'Required for every excerpt/add entry: both quotes must lie inside the selected excerpt. For a title-only edit, omit or pass null.' },
-} };
-const VERIFICATION_LINK_SCHEMA = { type: 'object', required: ['task', 'kind'], properties: {
-  task: { type: 'string', description: 'Existing task ID returned by todo_write, for example T1. Each link belongs to exactly one task.' },
-  kind: { type: 'string', enum: ['test', 'text'] },
-  path: { type: 'string', description: 'Required for test; optional existing supporting file for text.' },
-  note: { type: 'string', description: 'Required for text: the observation and its concrete source.' },
-  reason: { type: 'string', description: 'Required for text: why no stronger verification can run here.' },
-  cmd: { type: 'string', description: 'Optional test command. Used only by op:run.' },
-} };
-
-// Original task_map and todo wording, merged as recorded in PROMPT_CHANGES.md.
 export const TASK_DESCRIPTION = promptText('tools/todo-write.md');
-const TASK_PROPERTIES = {
-  op: {"type":"string","enum":["excerpt","add","edit","remove","check","view","transcript","pause_turn"],"description":"Operation kind"},
-  reason: { type: 'string', description: 'Required for pause_turn: the concrete blocker or user stop request, and what is needed to continue. Tasks remain unchanged.' },
-  from: {"type":"string","description":"Required for excerpt: opening words of the block, verbatim, unique within its message"},
-  to: {"type":"string","description":"Required for excerpt: closing words of the block, verbatim, unique within its message"},
-  msg: {"type":"integer","description":"Only for excerpt when the quote appears in more than one user message: which message, using the [n] numbering from op:transcript"},
-  tasks: {"type":"array","items":TASK_ENTRY_SCHEMA,"description":"Required for excerpt/add/edit: each entry is {\"id\": edit only — the task to change, \"title\": one line stating what the task requires, \"anchor\": {\"excerpt\": excerpt id — only needed when the quote appears in more than one excerpt, \"from\": opening words of the sub-range, verbatim, \"to\": closing words, verbatim}}."},
-  ids: {"type":"array","items":{"type":"string"},"description":"Required for remove: ids of the tasks to delete"},
-  updates: {"type":"array","description":"Required for check: each entry is {\"id\": task id, \"done\": true or false}","items":{"type":"object","properties":{"id":{"type":"string"},"done":{"type":"boolean"}},"required":["id","done"],"additionalProperties":false}},
-};
-
-// Native function APIs require an object at the root. Publish that portable
-// shape to both native tools and SDKs; enforce the complete operation-specific
-// branches locally before the ledger can change.
-function operationParameters(properties, variants) {
-  return { oneOf: variants.map(({ op, required = [], properties: overrides = {} }) => ({
-    type: 'object', properties: { ...properties, ...overrides,
-      op: { ...properties.op, enum: Array.isArray(op) ? op : [op] },
-    }, required: ['op', ...required],
-  })) };
-}
-
-function taskEntries(required, anchored = false) {
-  return { ...TASK_PROPERTIES.tasks, items: { ...TASK_ENTRY_SCHEMA, required,
-    properties: { ...TASK_ENTRY_SCHEMA.properties,
-      ...(anchored ? { anchor: { ...TASK_ENTRY_SCHEMA.properties.anchor.oneOf[0],
-        description: TASK_ENTRY_SCHEMA.properties.anchor.description } } : {}),
-    },
-  } };
-}
-
-export const TASK_PARAMETERS = { type: 'object', properties: TASK_PROPERTIES, required: ['op'] };
-const TASK_OPERATIONS = operationParameters(TASK_PROPERTIES, [
-  { op: 'excerpt', required: ['from', 'to', 'tasks'], properties: { tasks: taskEntries(['title', 'anchor'], true) } },
-  { op: 'add', required: ['tasks'], properties: { tasks: taskEntries(['title', 'anchor'], true) } },
-  { op: 'edit', required: ['tasks'], properties: { tasks: taskEntries(['id']) } },
-  { op: 'remove', required: ['ids'] },
-  { op: 'check', required: ['updates'] },
-  { op: 'pause_turn', required: ['reason'] },
-  { op: ['view', 'transcript'] },
-]);
-
+export const TASK_PARAMETERS = todoContract.parameters;
 export const VERIFICATION_DESCRIPTION = promptText('tools/verify-link.md');
-const VERIFICATION_PROPERTIES = {
-  op: {"type":"string","enum":["link","run","unlink","view"],"description":"Operation kind"},
-  links: {"type":"array","description":"Required for link: each entry is {\"task\": task id, \"kind\": \"test\" or \"text\", \"path\": for test — the test file path (relative to the session working directory); for text — optional supporting file, \"note\": for text — one line naming what was observed (command, output, or file and place), \"reason\": for text — one line on why no higher rung of the evidence ladder is runnable here, \"cmd\": for test — optional; the exact command that runs this test the way the repository runs it (e.g. \"npx vitest run tests/x.test.ts\", \"go test ./pkg/...\", \"cargo test alias\"); without cmd the file is run bare by its extension (node / pytest / bash / pwsh)}. Custom cmd runs in PowerShell on Windows and bash elsewhere.","items":VERIFICATION_LINK_SCHEMA},
-  tasks: {"type":"array","items":{"type":"string"},"description":"Optional for run: which tasks' linked tests to execute (default: every task with test links)"},
-  ids: {"type":"array","items":{"type":"string"},"description":"Required for unlink: link ids to withdraw"},
-};
-export const VERIFICATION_PARAMETERS = { type: 'object', properties: VERIFICATION_PROPERTIES, required: ['op'] };
-const VERIFICATION_OPERATIONS = operationParameters(VERIFICATION_PROPERTIES, [
-  { op: 'link', required: ['links'] },
-  { op: 'unlink', required: ['ids'] },
-  { op: ['run', 'view'] },
-]);
+export const VERIFICATION_PARAMETERS = verificationContract.parameters;
 
 export function currentTaskSnapshot(session, cached, events) {
   // Native history is authoritative even when empty. Only an archive without
@@ -96,8 +25,9 @@ export function currentTaskSnapshot(session, cached, events) {
 }
 export function currentTasks(session, cached, events) {
   const record = currentTaskSnapshot(session, cached, events);
+  const excerpts = new Map(record.excerpts.map(excerpt => [excerpt.id, excerpt]));
   return record.tasks.map(t => {
-    const excerpt = record.excerpts.find(e => e.id === t.anchor?.excerpt);
+    const excerpt = excerpts.get(t.anchor?.excerpt);
     return { ...t, content: t.title, status: taskStatus(t),
       source: excerpt ? excerpt.text.slice(t.anchor.start, t.anchor.end) : t.legacySource || '',
       sourceMessage: excerpt?.msg, sourceExcerpt: excerpt?.id,
@@ -165,28 +95,25 @@ export function registerTasks(ctx, store) {
   const pending = new Map();
   const definitions = [
     {
-      name: 'todo_write', description: TASK_DESCRIPTION, parameters: TASK_PARAMETERS, operations: TASK_OPERATIONS, title: '任务',
+      name: 'todo_write', description: TASK_DESCRIPTION, contract: todoContract, title: '任务',
       run: (args, session) => args.op === 'check' ? store.execCheck(session, args.updates) : store.execTaskMap(session, args),
     },
     {
-      name: 'verify_link', description: VERIFICATION_DESCRIPTION, parameters: VERIFICATION_PARAMETERS, operations: VERIFICATION_OPERATIONS, title: '验证',
+      name: 'verify_link', description: VERIFICATION_DESCRIPTION, contract: verificationContract, title: '验证',
       run: (args, session, exec) => {
         const workdir = currentDirectory(ctx, session);
         return store.execVerifyLink(session, args, workdir, exec.signal, createVerificationRunner(ctx, exec, workdir));
       },
     },
   ];
-  const tools = definitions.map(({ name, description, parameters, operations, title, run }) => checkedTool({
-    name, description, parameters,
+  const tools = definitions.map(({ name, description, contract, title, run }) => checkedTool({
+    name, description, parameters: contract.parameters,
     output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text }] },
     execute(args, exec) {
       const { agent, signal } = exec, session = agent.session;
       const execute = async () => {
         signal?.throwIfAborted();
         if (name === 'verify_link' && !verificationEnabled(session)) throw Error('Task verification is disabled for this conversation.');
-        const schema = operations.oneOf.find(branch => branch.properties.op.enum.includes(args?.op)) ?? parameters;
-        const errors = validateJsonSchemaValue(schema, args);
-        if (errors.length) throw new Error('Rejected: ' + errors.join('; '));
         const result = await run(args, session, exec);
         if (result.isError) throw new Error(result.text);
         return result.text;
@@ -198,7 +125,7 @@ export function registerTasks(ctx, store) {
       return job.finally(() => { if (pending.get(session.id) === job) pending.delete(session.id); });
     },
     presentCall: args => ({ card: 'generic', title: title + ' · ' + args.op, kind: 'other', rawInput: args }),
-  }));
+  }, contract.schemaFor));
   const releases = new Map(tools.map(tool => [tool.name, ctx.tools.register(tool)]));
   if (hub) installTaskVerification(ctx, store, tools, releases);
   return store;
@@ -244,7 +171,7 @@ function installTaskVerification(ctx, store, [todo, verify], releases) {
     return () => { hub.taskVerificationControllers.delete(refreshAll); for (const state of agents.values()) state.dispose.splice(0).forEach(dispose => dispose()); agents.clear(); };
   });
   ctx.on('app-boot/config-reload', refreshAll, { global: true });
-  beforeToolResolution(ctx, refresh);
+  if (typeof ctx.tools.resolve === 'function') beforeToolResolution(ctx, refresh);
   ctx.on('agent/pre-step', ({ agent }, next) => { refresh(agent); return next(); }, { prepend: true });
   ctx.on('system-prompt/assemble', async (_initial, context, next) => {
     const agent = context?.agent ?? context?.scope;
@@ -253,14 +180,19 @@ function installTaskVerification(ctx, store, [todo, verify], releases) {
     if (!agent?.session || taskVerificationEnabled(hub, agent.session)) return assembly;
     // Public prompt probes collect providers before their waterfall. Retire
     // their pre-refresh catalog too, including SDKs of non-OMD prompt styles.
+    const hasVerificationSdk = assembly.sections.some(section => section.name === 'tools:sdk' && /\bverify_link\b/.test(section.text));
+    const renderer = hasVerificationSdk && (typeof ctx.tools.setRoot === 'function'
+      ? await import('@deepseek-ai/dsh-tool-registry-ptc') : await import('@deepseek-ai/dsh-tool-executor-ptc'));
     const sections = assembly.sections.flatMap(section => {
       if (section.name === 'tool:verify_link') return [];
       if (section.name === 'tool:todo_write') return [{ ...section, text: withoutTaskVerification(section.text) }];
       if (section.name !== 'tools:sdk' || !/\bverify_link\b/.test(section.text)) return [section];
       const runtime = ctx.get('ptcRuntime');
-      const sdk = ctx.tools.schemas(agent).filter(tool => tool.name !== 'run_code').map(tool => ({ ...tool, output: ctx.tools.get(tool.name, agent).output.schema }));
-      const text = runtime?.language === 'typescript' ? renderToolsSdk(sdk, runtime.programFormat)
-        : runtime?.language === 'python' ? renderToolsSdkPy(sdk) : null;
+      const { schemas, definition } = toolView(ctx, agent, context.toolStep ?? context.toolSet, true);
+      const sdk = schemas.filter(tool => tool.name !== 'run_code' && tool.name !== 'verify_link')
+        .map(tool => ({ ...tool, output: definition(tool.name)?.output?.schema }));
+      const text = runtime?.language === 'typescript' ? renderer.renderToolsSdk(sdk, runtime.programFormat)
+        : runtime?.language === 'python' ? renderer.renderToolsSdkPy(sdk) : null;
       if (text === null) throw Error('Cannot update task verification in an unsupported PTC runtime.');
       return [{ ...section, text }];
     });

@@ -2,7 +2,8 @@ import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import { defineTool, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session'
+import * as sessionLog from '@deepseek-ai/dsh-session'
+const { appendPluginRecord, pluginRecordOf } = sessionLog.appendPluginRecord ? sessionLog : await import('@deepseek-ai/dsh-session-store')
 import { PERSONA_PREFIX_SECTION, PERSONA_SUFFIX_SECTION } from '@deepseek-ai/dsh-system-prompt'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -116,9 +117,9 @@ export async function apply(ctx, input = {}, integration = {}) {
     try { return read() }
     finally { if (masked && !state.dead) state.restriction = state.agent.ctx.tools.restrict({ allow: ['ipython'] }) }
   }
-  const nativeTool = (state, name) => withoutPresentationMask(state, () => ctx.tools.executable(name, state.agent))
+  const nativeTool = (state, name) => withoutPresentationMask(state, () => ctx.tools.executable ? ctx.tools.executable(name, state.agent) : ctx.tools.get(name, state.agent))
   const bridges = createBridges(ctx, config,
-    state => withoutPresentationMask(state, () => ctx.tools.view(state.agent)),
+    state => withoutPresentationMask(state, () => ctx.tools.getAll ? ctx.tools.getAll(state.agent) : ctx.tools.view(state.agent)),
     (state, message) => state.notices.put(message.id, message, { wake: !state.execution, retain: false }))
 
   async function checkpoint(state, signal, prune = false) {

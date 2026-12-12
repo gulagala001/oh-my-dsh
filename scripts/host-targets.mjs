@@ -3,6 +3,26 @@ const rc022 = commit => ({ commit, cordisVersion: "4.1.0", schemaVersion: "3.19.
   sdkLockSha256: "c24a38565023f08480f3832a554a676ad7479d36c0868063c85ad66ba6d3e68a" });
 
 export const hostTargets = Object.freeze({
+  "0.3.0-alpha.1": {
+    "commit": "741a7ae1a55f760398cf93ae3fd9dbd97cb07e90",
+    "cordisVersion": "4.2.0-alpha.4",
+    "schemaVersion": "3.20.0-alpha.4",
+    "sdkLockSha256": "c1ec56ed7a58bb5b2442993f060e02b7c1ceaebbc2e4c404b7ebc015161a27d6",
+    "framework": {
+      "@deepseek-ai/cordis-plugin-logger-console": "1.2.0-alpha.4",
+      "@deepseek-ai/cordis-fetch-file": "1.0.4-alpha.4",
+      "@deepseek-ai/cordis-plugin-group": "1.2.0-alpha.4",
+      "@deepseek-ai/cordis-plugin-hmr": "1.2.0-alpha.4",
+      "@deepseek-ai/cordis-plugin-include": "1.2.0-alpha.4",
+      "@deepseek-ai/cosmokit": "1.10.0-alpha.4",
+      "@deepseek-ai/cordis-plugin-timer": "1.3.0-alpha.4",
+      "@deepseek-ai/cordis-element": "0.3.1-alpha.4",
+      "@deepseek-ai/cordis-plugin-loader": "1.2.0-alpha.4",
+      "@deepseek-ai/cordis-plugin-http": "1.6.1-alpha.4",
+      "@deepseek-ai/cordis": "4.2.0-alpha.4",
+      "@deepseek-ai/schemastery": "3.20.0-alpha.4"
+    }
+  },
   "0.2.2-rc.5": rc022("9c2670d3bce5275e0d1610272958121af87787bb"),
   "0.2.2-rc.4": rc022("3f321d32bfe382212a8ed8785c1d47a5a300aa23"),
   "0.2.2-rc.3": rc022("38a6a5c965aa99ab525161efb7cc5cf1fe62fced"),
@@ -17,7 +37,7 @@ export const hostTargets = Object.freeze({
 });
 
 export function hostTarget(version) {
-  const target = hostTargets[version];
+  const target = typeof version === 'string' && Object.hasOwn(hostTargets, version) && hostTargets[version];
   if (!target) throw new Error(`Unsupported DSH build target: ${version}`);
   return target;
 }
@@ -36,4 +56,27 @@ export function frameworkVersions(version) {
     '@deepseek-ai/cordis-plugin-timer': '1.1.7',
     ...target.framework,
   };
+}
+
+// A distribution can support several hosts. Reproducing a source build
+// requires one SDK. Older packages record that pin only in their version.
+const sdkName = /^@deepseek-ai\/dsh(?:-|$)/;
+const exact = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*)?$/;
+export function buildVersion(pkg) {
+  const suffix = pkg.version?.match(/^\d+\.\d+\.\d+-dsh\.(.+)$/)?.[1]
+    ?? pkg.version?.match(/^(.+)[.-](?:omd|omaa|iui)\.\d+\.\d+\.\d+$/)?.[1];
+  const pins = new Set([suffix, pkg.opencu?.host, pkg.engines?.dsh,
+    ...Object.entries(pkg.devDependencies ?? {}).filter(([name]) => sdkName.test(name)).map(([, version]) => version),
+  ].filter(value => typeof value === 'string' && exact.test(value)));
+  if (pins.size === 1) return [...pins][0];
+}
+
+export function checkBuildPeers(pkg, target) {
+  for (const [name, constraint] of Object.entries(pkg.peerDependencies ?? {})) {
+    if (!name.startsWith('@deepseek-ai/')) continue;
+    const expected = target.devDependencies?.[name] ?? target.peerDependencies?.[name];
+    if (constraint === '*' && pkg.peerDependenciesMeta?.[name]?.optional) continue;
+    if (!expected || !exact.test(expected) || !constraint.split(/\s*\|\|\s*/).includes(expected))
+      throw Error(`${pkg.name} requires matching ${name} ${constraint}`);
+  }
 }

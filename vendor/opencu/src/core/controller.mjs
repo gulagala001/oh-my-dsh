@@ -876,15 +876,17 @@ export async function createController({dataDir, browser, native} = {}) {
       if (!backend || typeof backend.openPermissionSettings !== 'function') fail('BACKEND_UNAVAILABLE', 'Native permission settings are unavailable');
       return {result: await backend.openPermissionSettings(request.permission)};
     })),
-    deliveries: ({signal} = {}) => {
+    deliveries: ({signal, id} = {}) => {
       const operationEpoch = epoch;
       return response(() => passiveRead(async readSignal => {
-      const records = [];
-      for (const backend of backends.values()) {
-        readSignal.throwIfAborted();
-        if (typeof backend.deliveries === 'function') records.push(...await backend.deliveries({signal:readSignal}));
-      }
-      return {deliveries: records};
+        const records = [];
+        for (const backend of backends.values()) {
+          readSignal.throwIfAborted();
+          if (typeof backend.deliveries !== 'function') continue;
+          const rows = await backend.deliveries({ signal: readSignal, id });
+          for (const row of rows) if (id === undefined || row.id === id) records.push(row);
+        }
+        return { deliveries: records };
       }, signal, operationEpoch));
     },
     close: () => {

@@ -35,7 +35,7 @@ export function EventsSection({ sessionId, visible, range, period, params }) {
       <Search value={query} onChange={setQuery} placeholder="搜索标题或详情"/>
       <Select label="机制" value={kind} onChange={setKind} options={[['', '全部机制'], ...Object.entries(EVENT_KINDS)]}/>
       <Select label="状态" value={status} onChange={setStatus} options={STATUSES}/>
-      {(kind || status !== 'all') && <Button onClick={() => { setKind(''); setStatus('all'); }}>清除筛选</Button>}
+      {(kind || query || status !== 'all') && <Button onClick={() => { setKind(''); setStatus('all'); setQuery(''); }}>清除筛选</Button>}
       <span className="omc-spacer"/>{savedAll > 0 && <span className="omc-muted">筛选期内累计节省 <b className="omc-green">≈{k(savedAll)}</b> tokens</span>}
     </div>
     <Alert action={<Button icon="refresh" onClick={refresh}>重试</Button>}>{error}</Alert>

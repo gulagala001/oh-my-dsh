@@ -66,7 +66,7 @@ export async function scenario({ root, directory, name, phase, size = 1200, brow
   const [{ installResultReduction }, { registerContextViews }, { registerContextRecall }] = await Promise.all([
     load('src/result-reduction/service.mjs'), load('src/result-reduction/views.mjs'), load('src/context/recall.mjs'),
   ]);
-  const ctx = new Context(), agent = { id: session.id, ctx, session };
+  const ctx = new Context(), agent = { id: session.id, ctx, session, inbox: { nextStep: [], nextTurn: [] } };
   const append = session.append.bind(session);
   session.append = (...args) => { const event = append(...args); ctx.emit('session/event', session, event); return event; };
   ctx.reflect.provide('systemPrompt', { tools() {}, section() {}, getSectionOrder() { return 0; } });
@@ -93,12 +93,12 @@ export async function scenario({ root, directory, name, phase, size = 1200, brow
     service[method] = (...args) => phase(`evidence.${method}`, () => original(...args));
   }
   const execute = ctx.tools.execute.bind(ctx.tools);
-  ctx.tools.execute = args => phase(`tool.${args.name}`, () => execute(args));
+  ctx.tools.execute = args => phase(`tool.${args.calls.map(call => call.name).join('+')}`, () => execute(args));
   let serial = 0;
-  const call = async (name, args, signal) => {
+  const call = async (name, args, signal, toolSet) => {
     const callId = `perf-${++serial}`;
     session.append('tool/call', { callId, name, arguments: JSON.stringify(args) });
-    const result = await ctx.tools.execute({ calls: [{type: 'tool-call', id: callId, name, arguments: JSON.stringify(args)}], agent, signal }).then(batch => batch.results[0].result);
+    const result = await ctx.tools.execute({ calls: [{type: 'tool-call', id: callId, name, arguments: JSON.stringify(args)}], agent, signal, toolSet }).then(batch => batch.results[0].result);
     const message = { id: 'result-' + callId, role: 'tool', toolCallId: callId, content: result.content, isError: result.isError };
     session.append('tool/result', { message }, { surfaceOp: 'append' }); await service.settled();
     assert.equal(result.isError, false, JSON.stringify(result.content));
@@ -125,7 +125,11 @@ export async function scenario({ root, directory, name, phase, size = 1200, brow
     return { fingerprint: hash({ version: 1, name, body, requestsPerRun: 6 }), stats: { bodyBytes: Buffer.byteLength(body), requestsPerRun: 6 }, async run(signal) {
       const before = { connections, requests }, results = [];
       for (let i = 0; i < 6; i++) {
-        const result = await call('web_fetch', { url }, signal);
+        // The SDK admits provider-backed tools only for a resolved model step.
+        const tools = await ctx.tools.resolve?.({ agent, modelSelection: { provider: 'fixture', model: 'fixture' }, signal });
+        let result;
+        try { result = await call('web_fetch', { url }, signal, tools); }
+        finally { tools?.dispose(); }
         assert.equal(result.statusCode, 200); assert.equal(result.body.content, body); assert.equal(result.truncated, false);
         results.push({ ...result, url: result.url.replace(`:${port}`, ':<port>') });
       }

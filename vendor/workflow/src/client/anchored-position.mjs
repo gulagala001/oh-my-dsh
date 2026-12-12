@@ -1,42 +1,58 @@
 import { useLayoutEffect, useState } from 'react';
 
-// Position our interactive portals independently of the host's private hooks.
-// Controls and dismissal still use the public DSH primitives.
+export function anchoredPosition(anchor, panel, viewport, side = 'bottom', gap = 8, margin = 12) {
+  const { offsetLeft = 0, offsetTop = 0, width, height } = viewport;
+  const dx = Math.min(margin, width / 2), dy = Math.min(margin, height / 2);
+  const x = offsetLeft + dx, y = offsetTop + dy;
+  const maxWidth = width - 2 * dx, maxHeight = height - 2 * dy;
+  const w = Math.min(panel.width, maxWidth), h = Math.min(panel.height, maxHeight);
+  const above = anchor.top - gap - y, below = y + maxHeight - anchor.bottom - gap;
+  const topSide = side === 'top' ? above >= h || above >= below : below < h && above > below;
+  return {
+    left: Math.max(x, Math.min(anchor.right - w, x + maxWidth - w)),
+    top: Math.max(y, Math.min(topSide ? anchor.top - gap - h : anchor.bottom + gap, y + maxHeight - h)),
+    maxWidth, maxHeight, overflowY: 'auto',
+  };
+}
+
+// Read after layout on first open. Coalesce subsequent scroll, resize and
+// visual viewport events so a frame only needs one pair of layout reads.
 export function useAnchoredPosition({ open, anchorRef, panelRef, side = 'bottom', gap = 8, margin = 12 }) {
   const [position, setPosition] = useState(null);
   useLayoutEffect(() => {
-    if (!open) { setPosition(null); return; }
     const anchor = anchorRef.current, panel = panelRef.current;
-    if (!anchor || !panel) { setPosition(null); return; }
-    const view = anchor.ownerDocument.defaultView, viewport = view.visualViewport;
+    const view = anchor?.ownerDocument.defaultView;
+    if (!open || !view || !panel) { setPosition(null); return; }
+    const viewport = view.visualViewport;
     const place = () => {
-      const a = anchor.getBoundingClientRect(), p = panel.getBoundingClientRect();
-      const x = (viewport?.offsetLeft ?? 0) + margin, y = (viewport?.offsetTop ?? 0) + margin;
-      const width = Math.max(0, (viewport?.width ?? view.innerWidth) - 2 * margin);
-      const height = Math.max(0, (viewport?.height ?? view.innerHeight) - 2 * margin);
-      const w = Math.min(p.width, width), h = Math.min(p.height, height);
-      const above = a.top - gap - y, below = y + height - a.bottom - gap;
-      const topSide = side === 'top' ? above >= h || above >= below : below < h && above > below;
-      const next = {
-        left: Math.max(x, Math.min(a.right - w, x + width - w)),
-        top: Math.max(y, Math.min(topSide ? a.top - gap - h : a.bottom + gap, y + height - h)),
-        maxWidth: width, maxHeight: height, overflowY: 'auto',
-      };
+      const next = anchoredPosition(anchor.getBoundingClientRect(), panel.getBoundingClientRect(),
+        viewport ?? { width: view.innerWidth, height: view.innerHeight }, side, gap, margin);
       setPosition(old => old && Object.keys(next).every(key => old[key] === next[key]) ? old : next);
     };
     place();
-    const observer = new view.ResizeObserver(place);
-    observer.observe(anchor); observer.observe(panel);
-    view.addEventListener('resize', place);
-    view.addEventListener('scroll', place, true);
-    viewport?.addEventListener('resize', place);
-    viewport?.addEventListener('scroll', place);
+    let frame, closed = false;
+    const schedule = () => {
+      if (closed || frame !== undefined) return;
+      if (!view.requestAnimationFrame) return place();
+      frame = view.requestAnimationFrame(() => {
+        frame = undefined;
+        if (!closed) place();
+      });
+    };
+    const observer = view.ResizeObserver && new view.ResizeObserver(schedule);
+    observer?.observe(anchor); observer?.observe(panel);
+    view.addEventListener('resize', schedule);
+    view.addEventListener('scroll', schedule, true);
+    viewport?.addEventListener('resize', schedule);
+    viewport?.addEventListener('scroll', schedule);
     return () => {
-      observer.disconnect();
-      view.removeEventListener('resize', place);
-      view.removeEventListener('scroll', place, true);
-      viewport?.removeEventListener('resize', place);
-      viewport?.removeEventListener('scroll', place);
+      closed = true;
+      if (frame !== undefined) view.cancelAnimationFrame?.(frame);
+      observer?.disconnect();
+      view.removeEventListener('resize', schedule);
+      view.removeEventListener('scroll', schedule, true);
+      viewport?.removeEventListener('resize', schedule);
+      viewport?.removeEventListener('scroll', schedule);
     };
   }, [open, anchorRef, panelRef, side, gap, margin]);
   return open ? position : null;

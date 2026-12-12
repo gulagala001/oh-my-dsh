@@ -36,7 +36,7 @@ export class VersionUpdater {
     if (!manager) return { reason: '插件管理尚未加载，请稍后重试。' };
     const bundle = (await manager.listBundles()).find(row => row.name === PACKAGE);
     if (!bundle?.installed || bundle.readOnlyReason) return { reason: '此安装由宿主管理，请通过原安装方式更新。' };
-    return { manager, bundle };
+    return { manager, bundle: { ...bundle } };
   }
   async status() {
     if (this.job) return { ...this.snapshot(), available: false };
@@ -81,12 +81,15 @@ export class VersionUpdater {
       if (publication) throw failure(publication);
       if (release.status !== 'update' || release.latestVersion !== version) throw failure('发布版本已变化，请重新检查更新。');
       if (inventory.reason) throw failure(inventory.reason);
+      if (!initial.bundle || inventory.bundle.source !== initial.bundle.source)
+        throw failure('安装来源在更新期间改变，请重新检查更新。');
       if (inventory.bundle.version && compareVersions(inventory.bundle.version, release.currentVersion) !== 0) throw failure('已安装的版本与运行版本不同，请先重启 DSH。');
       if (this.closed) throw failure('更新服务已停止。');
       if (this.isRunning()) throw failure('有任务正在运行，请等任务结束后更新。');
       return inventory;
     };
     const initial = await this.inventory();
+    if (initial.reason) throw failure(initial.reason);
     if (initial.bundle?.installed && initial.bundle.version && compareVersions(initial.bundle.version, version) === 0 &&
         compareVersions(version, this.versions.snapshot().currentVersion) !== 0) {
       this.state = {phase:'restart-required', targetVersion:initial.bundle.version, error:''};
@@ -114,7 +117,10 @@ export class VersionUpdater {
   }
   close() {
     this.closed = true;
-    if (this.requestId) void this.getManager()?.cancelInstall(this.requestId).catch(() => {});
+    if (this.requestId) {
+      const id = this.requestId;
+      void Promise.resolve().then(() => this.getManager()?.cancelInstall?.(id)).catch(() => {});
+    }
   }
 }
 

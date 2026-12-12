@@ -1,9 +1,22 @@
 import { Button, Select, Switch } from '../native-controls.jsx';
 import React from 'react';
 
+const uses = {
+  'codex-desktop': '项目与代码审阅',
+  'ios-liquid-glass': '分层玻璃与触控',
+  'claude-desktop': '长文阅读',
+  'claude-cli-terminal': '紧凑的终端输出',
+  'google-material-expressive': '分组导航与操作',
+  'glyph-motion': '交互字符与波纹',
+};
+function themeLabel(skin) {
+  if (!skin.builtin || !Object.hasOwn(uses, skin.id)) return skin.name + ' · ' + skin.version;
+  return <>{skin.name.split(' · ')[0]}<span className="omd-theme-use"> · {uses[skin.id]}</span></>;
+}
+
 export function ThemeSelect({ runtime, state, act }) {
   return <Select aria-label="主题" value={state.selected} onChange={e => { const value = e.target.value; act(() => runtime.select(value), true); }}>
-    <option value="default">DSH 原生</option>{state.skins.map(s => <option key={s.id} value={s.id}>{s.name} · {s.version}</option>)}
+    <option value="default">DSH 原生</option>{state.skins.map(s => <option key={s.id} value={s.id}>{themeLabel(s)}</option>)}
   </Select>;
 }
 

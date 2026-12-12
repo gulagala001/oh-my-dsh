@@ -1,14 +1,23 @@
 import { execFileSync } from 'node:child_process';
+import { prepareVendorInputs } from './vendor-inputs.mjs';
+import { unpackReport } from './npm-pack.mjs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nativePackageModes } from './native-package-modes.mjs';
 import { readFile } from 'node:fs/promises';
-import { deliveryBaseline, verifyDeliveryArchive } from './check-opencu-delivery.mjs';
+import { parseArgs } from 'node:util';
+import { deliveryBaseline, workingBaseline, verifyDeliveryArchive } from './check-opencu-delivery.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 if (!process.env.OMD_NPM_ENTRY) throw new Error('Set OMD_NPM_ENTRY to npm-cli.js; npm preserves the package manifest');
-const directory = resolve(process.argv[2] ?? root);
+const { values, positionals } = parseArgs({ options: { 'working-tree': { type: 'boolean' } }, allowPositionals: true });
+if (positionals.length > 1) throw Error('Usage: node scripts/pack-local.mjs [--working-tree] [output-directory]');
+const directory = resolve(positionals[0] ?? root);
+const local = values['working-tree'];
+const baseline = await (local ? workingBaseline(root) : deliveryBaseline(root));
+prepareVendorInputs(root);
 const output = execFileSync(process.execPath, [process.env.OMD_NPM_ENTRY, 'pack', '--ignore-scripts', '--json', '--pack-destination', directory], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
-const packed = JSON.parse(output), filename = Array.isArray(packed) ? packed[0].filename : packed.filename;
+const { filename } = unpackReport(output);
 await nativePackageModes(resolve(directory, filename));
-console.log(JSON.stringify(verifyDeliveryArchive(await readFile(resolve(directory, filename)), await deliveryBaseline(root))));
+const result = verifyDeliveryArchive(await readFile(resolve(directory, filename)), baseline);
+console.log(JSON.stringify({ ...result, baseline: local ? 'working-tree' : 'HEAD' }));

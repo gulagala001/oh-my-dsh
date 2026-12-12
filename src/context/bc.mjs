@@ -1,3 +1,4 @@
+import { toolSchemas } from '../host/tool-view.mjs';
 import { reserveMaintenance } from '../host/maintenance.mjs';
 import { forkParentOf } from '../host/session-fork.mjs';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -297,7 +298,7 @@ export class BillionContext {
       if (agent && managed(agent.session) && !isBtwSession(agent.session)) {
         this.restrictions.get(agent)?.(); this.restrictions.delete(agent);
         if (!this.active(agent.session) && globalThis[BC_STATE]) {
-          const deny = agent.ctx.tools.schemas().filter(tool => exclusiveTools.has(tool.name)).map(tool => tool.name);
+          const deny = toolSchemas(agent.ctx, agent, undefined, true).filter(tool => exclusiveTools.has(tool.name)).map(tool => tool.name);
           if (deny.length) this.restrictions.set(agent, agent.ctx.tools.restrict({ deny }));
         }
       }

@@ -1,0 +1,76 @@
+/* The native toolbar measures each row independently of the viewport. Leave
+   room for Send and Stop even beside a split pane or a translated model label. */
+html.omd[data-omd-skin] [data-composer-card] {
+  & .uV2eYG_row { flex-wrap: wrap; }
+  & :is(.uV2eYG_tools, .uV2eYG_trailing, .uV2eYG_standardControls) { max-width: 100%; }
+  & .uV2eYG_trailing:not(.uV2eYG_trailingActive) { justify-content: flex-end; }
+  & .uV2eYG_standardControls { justify-content: flex-end; }
+  & .omd-model-trigger { flex-shrink: 1; }
+  & .uV2eYG_primary { flex-shrink: 0; }
+  @container (max-width: 440px) {
+    & :is(.uV2eYG_tools, .uV2eYG_trailing, .uV2eYG_standardControls) { gap: 4px; }
+    & .uV2eYG_standardControls { flex-wrap: wrap; }
+    & .omd-model-trigger { max-width: clamp(84px, 37cqi, 146px); }
+    & .omd-model-caption { min-width: 0; max-width: 52px; text-overflow: ellipsis; overflow: hidden; }
+    & .omaa-preset-chip { max-width: 98px; }
+  }
+}
+
+/* A drawer's opener is owned by the frame. Only flex headers move tabs
+   below the title. Native grid headers retain their own order and insets. */
+html.omd[data-omd-skin] .wSkVaW_titleRow { box-sizing: border-box; min-width: 0; }
+html.omd[data-omd-skin]:where(:not([data-omaa-theme]), [data-omd-layout="codex-desktop"]) [data-sidebar-drawer] {
+  & .wSkVaW_header:not(.wSkVaW_headerBlank) { flex-wrap: wrap; }
+  & .wSkVaW_titleRow { display: flex; order: -2; flex: 1 1 100%; }
+  & .wSkVaW_headerLeading:not(:empty) { order: -3; }
+  & .wSkVaW_tabs { margin: 0; order: 0; }
+  & .wSkVaW_headerCorner { margin-inline-end: 0; }
+}
+html.omd[data-omd-skin]:not([data-platform]) [data-sidebar-drawer] .wSkVaW_titleRow {
+  padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 48px) - 8px));
+}
+
+/* Use the host text-size setting as the baseline. Keep prose rules inside
+   native assistant markdown, away from widgets, diffs and tool results. */
+html.omd[data-omd-skin] .hWmORq_body [class*="_markdown_"] {
+  --dsw-font-markdown-base-font-family: var(--omd-font-body);
+  --dsw-font-markdown-code-font-family: var(--omd-font-mono);
+  font-family: var(--omd-font-body);
+  font-size: var(--omd-body-size, calc(var(--dsh-content-font-size, 14px) + var(--omd-prose-offset, 0px)));
+  font-weight: 400;
+  line-height: var(--omd-prose-leading, var(--omd-line-height));
+  & :is(h1,h2,h3,h4,h5,h6) {
+    color: var(--omd-text); font-family: inherit; font-weight: var(--omd-heading-weight, 600);
+    line-height: 1.35; text-wrap: pretty; letter-spacing: var(--omd-heading-tracking, -.015em);
+  }
+  & h1 { font-size: var(--omd-h1, 1.65em); }
+  & h2 { font-size: var(--omd-h2, 1.38em); }
+  & h3 { font-size: var(--omd-h3, 1.15em); }
+  & :is(p,li) { line-height: inherit; }
+  & :is(code,pre,kbd) { font-family: var(--omd-font-mono); }
+  & :is(th,td) { font-variant-numeric: tabular-nums; line-height: 1.5; }
+  /* Measure the actual block, not the window. DSH gives short tables a
+     fill wrapper and lets comparison matrices scroll independently. */
+  & [class*="_tableFill_"] { container-type: inline-size; }
+  @container (max-width: 400px) {
+    & [class*="_tableFill_"] :is(th,td) {
+      min-width: min(4em, 22cqi);
+      padding-inline: clamp(4px, 2.4cqi, 10px);
+    }
+  }
+  & tbody tr:focus-within { background: var(--omd-hover); }
+  @media (hover:hover) {
+    & tbody tr:hover { background: var(--omd-hover); }
+  }
+  & blockquote { margin-inline: 0; color: var(--omd-muted); }
+}
+
+/* Keep the compact toolbar usable at high zoom. The model name can shorten,
+   but the primary action and permission controls must remain reachable. */
+@container (max-width: 362px) {
+  html.omd[data-omd-skin] [data-composer-card] .uV2eYG_standardControls {
+    & .omd-model-trigger { max-width: clamp(72px, 31cqi, 106px); }
+    & .omd-model-caption { display: none; }
+    & .omaa-composer-chips { flex-wrap: wrap; justify-content: flex-end; }
+  }
+}

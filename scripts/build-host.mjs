@@ -1,12 +1,12 @@
+import { prepareHostInputs } from './host-inputs.mjs';
 await import('./build-metering.mjs');
 await import('./check-metering.mjs');
 import { build } from 'esbuild';
-import { mkdir, readFile, writeFile, rm, realpath, readdir, lstat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rm, realpath, lstat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createHash } from 'node:crypto';
-import { join, relative, isAbsolute } from 'node:path';
+import { join } from 'node:path';
 import { createHostConstEnums } from './host-const-enums.mjs';
-import { hostTarget } from './host-targets.mjs';
+import { buildVersion, hostTarget } from './host-targets.mjs';
 import { verifyHostArtifacts } from './host-artifacts.mjs';
 import { checkMacHelperDistribution } from './check-opencu-native.mjs';
 import { buildChatStyleFactory } from './chat-style-adapter.mjs';
@@ -26,7 +26,7 @@ const parent = JSON.parse(await readFile(`${root}package.json`, 'utf8'));
 const sdk = parent.devDependencies['@deepseek-ai/dsh'];
 const workflowPackage = JSON.parse(await readFile(join(root, 'vendor/workflow/package.json'), 'utf8'));
 const workflowSnapshot = JSON.parse(await readFile(join(root, 'vendor/workflow/vendor/dsh.json'), 'utf8'));
-if (workflowPackage.engines.dsh !== sdk || (workflowSnapshot.buildTarget?.version ?? workflowSnapshot.version) !== sdk) {
+if (buildVersion(workflowPackage) !== sdk || (workflowSnapshot.buildTarget?.version ?? workflowSnapshot.version) !== sdk) {
   throw Error(`The embedded Workflow runtime must be built for DSH ${sdk} before building OMD`);
 }
 if (sdk !== (snapshot.buildTarget?.version ?? snapshot.version)) throw new Error(`DSH SDK ${sdk} does not match snapshot ${snapshot.version}`);
@@ -47,36 +47,13 @@ if (conversationPackage.name !== '@oh-my-dsh/ui-conversation' || conversationPac
     conversationPackage.peerDependencies?.['@deepseek-ai/cordis'] !== framework['@deepseek-ai/cordis'] ||
     conversationPackage.dependencies?.['@deepseek-ai/schemastery'] !== framework['@deepseek-ai/schemastery']) throw new Error('Conversation package metadata does not match the pinned SDK and frameworks');
 const projectRoot = await realpath(root);
-for (const [directory, manifest] of [['vendor/dsh', snapshot], ['vendor/dsh/ui-chat', chatSnapshot]]) {
-  const base = await realpath(join(root, directory));
-  if (base !== join(projectRoot, directory)) throw new Error(`Refusing symlinked snapshot directory: ${directory}`);
-  const found = new Set();
-  async function inspect(dir, prefix = '') {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const path = prefix + entry.name, target = join(dir, entry.name);
-      if (entry.isDirectory()) await inspect(target, path + '/');
-      else {
-        if (!entry.isFile() || await realpath(target) !== target) throw new Error(`Snapshot contains a non-owned file: ${directory}/${path}`);
-        const expected = manifest.files?.[path];
-        if (expected === undefined) throw new Error(`Snapshot contains an unlisted file: ${directory}/${path}`);
-        const hash = createHash('sha256').update(await readFile(target)).digest('hex');
-        if (hash !== expected) throw new Error(`DSH snapshot checksum mismatch: ${directory}/${path}`);
-        found.add(path);
-      }
-    }
-  }
-  await inspect(base);
-  for (const path of Object.keys(manifest.files ?? {})) {
-    const local = relative(base, join(base, path));
-    if (!local || local === '..' || local.startsWith('..\\') || local.startsWith('../') || isAbsolute(local) || !found.has(path)) throw new Error(`Missing or invalid snapshot path: ${directory}/${path}`);
-  }
-}
+const inputs = prepareHostInputs(root);
 const modules = ['jobs-local', 'tool-jobs', 'tool-bash', 'tool-pwsh', 'bash-sandbox', 'pwsh-sandbox'];
-const hostEntry = name => `${root}vendor/dsh/${name}/src/index.ts`;
+const hostEntry = name => join(inputs, name, 'src/index.ts');
 const localHostImport = specifier => {
-  if (/^@deepseek-ai\/dsh-(bash|pwsh)-local$/.test(specifier)) return `${root}vendor/dsh/${specifier.split('dsh-')[1]}/src/index.ts`;
-  if (/^\.\.\/\.\.\/\.\.\/(session|subagent)\//.test(specifier)) return `${root}vendor/dsh/${specifier.split('/').slice(4).join('/')}`;
-  if (specifier === '@deepseek-ai/dsh-session-persistence-jsonl/src/lease.ts') return `${root}vendor/dsh/session-persistence-jsonl/src/lease.ts`;
+  if (/^@deepseek-ai\/dsh-(bash|pwsh)-local$/.test(specifier)) return hostEntry(specifier.split('dsh-')[1]);
+  if (/^\.\.\/\.\.\/\.\.\/(session|subagent)\//.test(specifier)) return join(inputs, ...specifier.split('/').slice(4));
+  if (specifier === '@deepseek-ai/dsh-session-persistence-jsonl/src/lease.ts') return join(inputs, 'session-persistence-jsonl/src/lease.ts');
 };
 const hostEnums = await createHostConstEnums({ root, snapshot,
   entryPoints: [...modules.map(hostEntry), `${root}src/session-migration-support.ts`], resolveImport: localHostImport,
@@ -91,10 +68,11 @@ async function ownedOutput(path, directory = false) {
     if (!(directory ? entry.isDirectory() : entry.isFile()) || await realpath(path) !== path) throw new Error(`Refusing non-owned host output: ${path}`);
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
+const workflowEntries = [['workflow-ptc', 'engine'], ['tool-workflow', 'tool'], ['workflow-spawn', 'spawn']];
 const outputRoot = join(projectRoot, 'lib/host');
 await ownedOutput(join(projectRoot, 'lib'), true);
 await ownedOutput(outputRoot, true);
-for (const name of [...modules, 'ui-conversation', 'ui-chat', 'session-migration']) {
+for (const name of [...modules, ...workflowEntries.map(([name]) => name), 'ui-conversation', 'ui-chat', 'session-migration']) {
   for (const extension of ['.mjs', '.factory.mjs']) await ownedOutput(join(outputRoot, name + extension));
 }
 for (const name of ['bash-local.mjs', 'pwsh-local.mjs', 'tools.mjs', 'tools.factory.mjs']) await ownedOutput(join(outputRoot, name));
@@ -119,7 +97,7 @@ for (const name of modules) {
   await writeFile(`${root}lib/host/${name}.mjs`, `import { createModule } from './${name}.factory.mjs';\nimport { mountHostComponent } from '../../src/host-component.mjs';\nexport const name = 'omd-host-${name}';\nexport const inject = ['loader'];\nexport const apply = (ctx, config) => mountHostComponent(ctx, ${JSON.stringify(reference)}, createModule, ${JSON.stringify(dependencies)}, config);\n`);
 }
 // Workflow is maintained in the independent dsh-workflow-plus module.
-for (const [name, entry] of [['workflow-ptc', 'engine'], ['tool-workflow', 'tool'], ['workflow-spawn', 'spawn']]) {
+for (const [name, entry] of workflowEntries) {
   await writeFile(`${root}lib/host/${name}.mjs`, `export * from '../../vendor/workflow/src/${entry}.mjs';\n`);
   await writeFile(`${root}lib/host/${name}.factory.mjs`, `export { createModule } from '../../vendor/workflow/lib/host/${name}.factory.mjs';\n`);
 }
@@ -135,7 +113,7 @@ for (const name of ['bash-local.mjs', 'pwsh-local.mjs', 'tools.mjs', 'tools.fact
 // Embed the upstream-built browser factories in OMD's own client module. A
 // file: subpackage cannot be resolved from a GitHub-installed dependency.
 for (const [name, create, styleOwner] of [['ui-conversation', 'createConversation', 'oh-my-dsh'], ['ui-chat', 'createChat', 'oh-my-dsh/chat']]) {
-  const rawClient = await readFile(`${root}vendor/dsh/${name}/lib/client.js`, 'utf8');
+  const rawClient = await readFile(join(inputs, name, 'lib/client.js'), 'utf8');
   if (name === 'ui-chat') {
     const assets = {};
     for (const path of Object.keys(chatSnapshot.files).filter(path => path.startsWith('lib/assets/'))) {

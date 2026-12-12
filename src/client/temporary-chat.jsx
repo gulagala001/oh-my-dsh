@@ -1,16 +1,10 @@
+import { api } from './api.mjs';
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives';
 import css from './temporary-chat.css';
 
 const KIND = 'omd-temporary-chat', ID = 'oh-my-dsh/temporary-chat', SLOT = 'omd.temporary-chat.conversation';
-async function request(action, data) {
-  const response = await fetch(`oh-my-dsh/api/temporary-chat/${action}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), cache: 'no-store',
-  });
-  const value = await response.json();
-  if (!response.ok) throw Object.assign(Error(value.error || '侧栏聊天操作失败'), { status: response.status });
-  return value;
-}
+const request = (action, data) => api('/temporary-chat/' + action, data, undefined, { cache: 'no-store', fallback: '侧栏聊天操作失败' });
 export function installTemporaryChat(ctx) {
   const entries = new Map();
   const style = document.createElement('style'); style.textContent = css; document.head.append(style);

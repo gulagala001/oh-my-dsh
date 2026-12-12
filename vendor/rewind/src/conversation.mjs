@@ -1,4 +1,4 @@
-import { Session } from '@deepseek-ai/dsh-session';
+import { Session } from './session-api.mjs';
 import { sessionFormatCatalog } from '../lib/format.mjs';
 import { randomUUID } from 'node:crypto';
 export const eventsOf = session => session.snapshotEvents();

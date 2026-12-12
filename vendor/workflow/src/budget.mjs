@@ -9,7 +9,12 @@ export function workflowTokenTarget(messages) {
     const text = message.content?.filter(block => block.type === 'text').map(block => block.text).join('\n') ?? '';
     const match = /(?:^|\s)\+(\d+(?:\.\d+)?)([km]?)\s*$/i.exec(text);
     if (!match) continue;
-    const value = Number(match[1]) * ({ '': 1, k: 1000, m: 1000000 }[match[2].toLowerCase()]);
+    // Shift the decimal point in text. A binary multiply can reject
+    // +1.001k or silently turn a fractional token into a whole one.
+    const places = { '': 0, k: 3, m: 6 }[match[2].toLowerCase()];
+    const [whole, fraction = ''] = match[1].split('.');
+    if (/[1-9]/.test(fraction.slice(places))) continue;
+    const value = Number(whole + fraction.slice(0, places).padEnd(places, '0'));
     if (Number.isSafeInteger(value) && value > 0) target = value;
   }
   return target;
@@ -31,18 +36,22 @@ export class WorkflowBudget {
   admit(session, { turn, step, messages, enabled = true }) {
     if (session.header.origin === 'subagent') return;
     if (!enabled) {
-      const state = this.store.peek(session.id) && this.draft(session.id);
-      if (state?.workflowBudget?.active) { state.workflowBudget.active = null; this.save(state); }
+      if (this.store.peek(session.id)?.workflowBudget?.active) {
+        const state = this.draft(session.id);
+        state.workflowBudget.active = null;
+        this.save(state);
+      }
       return;
     }
     const human = messages.filter(message => message.source?.kind === 'user');
     if (!human.length) return;
-    const state = this.draft(session.id);
-    const data = state.workflowBudget ??= { active: null, pools: {} };
     const target = workflowTokenTarget(human);
-    const active = data.pools[data.active];
+    const saved = this.store.peek(session.id)?.workflowBudget;
+    const active = saved?.pools[saved.active];
     const newTurn = !active || (step === 1 && active.firstMessageId !== human[0].id);
     if (!newTurn && (target === undefined || target === active.total)) return;
+    const state = this.draft(session.id);
+    const data = state.workflowBudget ??= { active: null, pools: {} };
     if (newTurn) {
       const id = createHash('sha256').update(String(human[0].id)).digest('hex');
       data.active = id;
@@ -96,21 +105,24 @@ export class WorkflowBudget {
     if (event.type === 'assistant/message' && event.data.message?.source?.kind !== 'model') return;
     const owner = this.owner(session);
     if (!owner) return;
-    const state = this.draft(owner.sessionId), pool = state.workflowBudget?.pools[owner.poolId];
-    if (!pool || (Object.hasOwn(pool.watermarks, session.id) && pool.watermarks[session.id] >= event.seq)) return;
+    const saved = this.store.peek(owner.sessionId)?.workflowBudget?.pools[owner.poolId];
+    if (!saved || (Object.hasOwn(saved.watermarks, session.id) && saved.watermarks[session.id] >= event.seq)) return;
+    const state = this.draft(owner.sessionId), pool = state.workflowBudget.pools[owner.poolId];
     if(event.type==='llm/retry-started') {
       const last=pool.samples?.[session.id];
       if(last?.turn===event.data.turn&&last?.step===event.data.step)delete pool.samples[session.id];
       pool.watermarks[session.id]=event.seq;this.save(state);return;
     }
-    const output = assembleAssistantStream(event.data.stream ?? []);
-    const usage = event.data.usage ?? output.usage;
+    let output;
+    const stream = () => output ??= assembleAssistantStream(event.data.stream ?? []);
+    const usage = event.data.usage ?? stream().usage;
     const count = usage?.outputTokens;
     // Some adapters fill absent usage with zero. Nonempty generated output
     // cannot establish a zero-token measurement for an enforced target.
-    const hasOutput = event.data.message?.content?.some(block => block.type === 'tool-call' || Boolean(block.text))
-      || output.blocks().some(block => block.type === 'tool-call' || Boolean(block.text));
-    const measured=Number.isSafeInteger(count)&&count>=0&&!(count===0&&usage?.measurement!=='reported'&&(hasOutput||['inputTokens','totalTokens','cacheReadTokens','cacheWriteTokens'].every(key=>usage?.[key]==null||usage[key]===0)));
+    const meaningful = block => block.type === 'tool-call' || Boolean(block.text);
+    const measured = Number.isSafeInteger(count) && count >= 0 && (count > 0 || usage.measurement === 'reported'
+      || ['inputTokens', 'totalTokens', 'cacheReadTokens', 'cacheWriteTokens'].some(key => usage[key] != null && usage[key] !== 0)
+        && !event.data.message?.content?.some(meaningful) && !stream().blocks().some(meaningful));
     const coordinates=Number.isSafeInteger(event.data.turn)&&Number.isSafeInteger(event.data.step);
     const last=pool.samples?.[session.id],previous=coordinates&&last?.turn===event.data.turn&&last?.step===event.data.step?last:null;
     const spent=pool.spent-(previous?.count??0)+(measured?count:0);

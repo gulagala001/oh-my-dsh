@@ -5,7 +5,7 @@
   "version": "0.2.2-rc.5",
   "files": {
     "LICENSE": "ebb4f09972aee8608be255debaf78451a68e95c290f55c240dec2ecfa16ea6be",
-    "README.md": "d15e81b36674d759c484a2f3dd2456d4cc015625781cbfd4c31f34a66f28609d",
+    "README.md": "725f1bd215fd14ec95e469a224a745f54e3e7b810f9ea415eac36bbb8d72da46",
     "bash-local/README.md": "206b77bc1528c749e9ffebd6037eada36c37f84329244beb2bca12f772943032",
     "bash-local/src/index.ts": "03f7d8c0a6162aec6c71c719c937ab8b6b7fa011b7fcdc386e513c4d0aeab353",
     "bash-sandbox/README.md": "c8fc10cc51109950786003d61b4f6445594f8a3c8b2a09653ef451c8dc4ec867",

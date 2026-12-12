@@ -68,7 +68,7 @@ export async function dreamAssets(hub,args,signal){
   else{
     if(!Number.isSafeInteger(args.from)||!Number.isSafeInteger(args.to)||args.from<0||args.to<args.from||args.to-args.from>200)throw Error('读取附件需要有效的原文区间');
     const {events}=await hub.dream.sources.read(args.sessionId,signal);
-    assets=combineAssets(...events.filter(e=>e.seq>=args.from&&e.seq<=args.to).map(e=>attachmentsOf(messageOf(e)?.content,args.sessionId,e.seq)));
+    assets=combineAssets(events.filter(e=>e.seq>=args.from&&e.seq<=args.to).flatMap(e=>attachmentsOf(messageOf(e)?.content,args.sessionId,e.seq)));
   }
   const asset=assets[args.asset-1];if(!asset)throw Error('没有这个附件编号');return asset;
 }

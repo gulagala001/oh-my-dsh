@@ -119,46 +119,75 @@ function referenceProgram(args) {
 
 // Task tool calls/results are also excluded, not just the rendered task snapshot.
 // Other blocks in a mixed message, including independent tool results, survive.
-export function summaryMessageReader(session) {
-  const taskCalls = new Set(), programs = new Map();
-  const register = blocks => { for (const b of blocks || []) {
-    if (b.type === 'tool-call') {
-      let referenceOnly = referenceTools.has(b.name);
-      if (b.name === 'run_code') {
-        // Native events are immutable. Reuse syntax classification only for
-        // immutable calls; mutable fixtures/imports are evaluated afresh.
-        if (Object.isFrozen(b) && typeof Object.getOwnPropertyDescriptor(b, 'arguments')?.value === 'string') {
-          if (referencePrograms.has(b)) referenceOnly = referencePrograms.get(b);
-          else {
-            // Index the whole log, but parse only calls whose message/result
-            // is actually read. Old, replaced history need not be parsed to
-            // prepare the current surface. Keep every call for duplicate ids.
-            if (!programs.has(b.id)) programs.set(b.id, []);
-            programs.get(b.id).push(b);
-          }
-        } else referenceOnly = referenceProgram(b.arguments);
-      }
-      if (referenceOnly) taskCalls.add(b.id);
-    }
-    if (b.type === 'tool-result') register(b.content);
-  } };
-  for (const e of session.snapshotEvents()) register(messageOf(e)?.content);
-  const reference = id => {
-    if (taskCalls.has(id)) return true;
-    const pending = programs.get(id);
-    if (!pending) return false;
-    for (const block of pending) {
-      if (!referencePrograms.has(block)) referencePrograms.set(block, referenceProgram(block.arguments));
-      if (referencePrograms.get(block)) { taskCalls.add(id); break; }
-    }
-    programs.delete(id);
-    return taskCalls.has(id);
+export function summaryMessageReader(session, events = session.snapshotEvents()) {
+  // A provider ID is only unique while its call is outstanding. Older
+  // completed uses cannot be reclassified by later calls. Ambiguous open
+  // duplicates still share the conservative reference-only classification.
+  const latest = new Map(), reused = new Map();
+  const complete = id => {
+    const group = latest.get(id);
+    if (group?.pending) group.pending--;
   };
-  const filter = blocks => (blocks || []).flatMap(b => {
-    if (b.type === 'tool-call' && reference(b.id)) return [];
+  const register = (blocks, seq, enclosing) => { for (const b of blocks || []) {
+    if (b.type === 'tool-call') {
+      let group = latest.get(b.id);
+      if (!group || (!group.pending && seq > group.from)) {
+        const prior = group;
+        group = { from: seq, pending: 0, reference: false };
+        if (prior) {
+          const history = reused.get(b.id) ?? [prior];
+          history.push(group);
+          reused.set(b.id, history);
+        }
+        latest.set(b.id, group);
+      }
+      group.pending++;
+      if (referenceTools.has(b.name)) group.reference = true;
+      if (b.name !== 'run_code' || group.reference) continue;
+      // Immutable PTC calls are parsed only on first read. Mutable or legacy
+      // accessor-backed arguments must be captured at reader creation.
+      if (Object.isFrozen(b) && typeof Object.getOwnPropertyDescriptor(b, 'arguments')?.value === 'string') {
+        if (referencePrograms.has(b)) group.reference = referencePrograms.get(b);
+        else (group.programs ??= []).push(b);
+      } else group.reference = referenceProgram(b.arguments);
+    } else if (b.type === 'tool-result') {
+      if (b.toolCallId !== enclosing) complete(b.toolCallId);
+      register(b.content, seq, b.toolCallId);
+    }
+  } };
+  for (const event of events) {
+    const message = messageOf(event);
+    const enclosing = message?.role === 'tool' ? message.toolCallId : undefined;
+    if (enclosing !== undefined) complete(enclosing);
+    register(message?.content, event.seq, enclosing);
+  }
+  const reference = (id, seq) => {
+    let group = latest.get(id);
+    if (!group) return false;
+    if (seq < group.from) {
+      const history = reused.get(id);
+      if (!history || seq < history[0].from) return false;
+      let lo = 0, hi = history.length - 1;
+      while (lo + 1 < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (history[mid].from <= seq) lo = mid; else hi = mid;
+      }
+      group = history[lo];
+    }
+    if (!group.reference && group.programs) {
+      group.reference = group.programs.some(block => {
+        if (!referencePrograms.has(block)) referencePrograms.set(block, referenceProgram(block.arguments));
+        return referencePrograms.get(block);
+      });
+      group.programs = undefined;
+    }
+    return group.reference;
+  };
+  const filter = (blocks, seq) => (blocks || []).flatMap(b => {
+    if (b.type === 'tool-call' && reference(b.id, seq)) return [];
     if (b.type === 'tool-result') {
-      if (reference(b.toolCallId)) return [];
-      const content = filter(b.content);
+      if (reference(b.toolCallId, seq)) return [];
+      const content = filter(b.content, seq);
       return b.content?.length && !content.length ? [] : [{ ...b, content }];
     }
     return [b];
@@ -167,8 +196,8 @@ export function summaryMessageReader(session) {
     if (controlSources.has(sourceName(messageOf(e)?.source))) return null;
     const m = withoutTodo(session.deriveEventMessage(e));
     if (!m) return null;
-    if (m.role === 'tool' && reference(m.toolCallId)) return null;
-    const content = filter(m.content);
+    if (m.role === 'tool' && reference(m.toolCallId, e.seq)) return null;
+    const content = filter(m.content, e.seq);
     // Keep standalone historical analysis for reference, but not analysis
     // attached exclusively to control calls that were just removed.
     return content.length && (content.length === m.content.length || content.some(b => b.type !== 'reasoning')) ? { ...m, content } : null;

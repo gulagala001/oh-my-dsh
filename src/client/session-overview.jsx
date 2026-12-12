@@ -118,7 +118,7 @@ export function applySessionOverview(ctx) {
       const { sessionId } = props;
       const summaryPanel = usePanel(sessionId);
       const sessions = props.useSessions(value => value), statuses = props.useSessionStatus(value => value);
-      const jobsState = useStore(scope.jobs.state);
+      const jobRows = useStore(scope.jobs.state)?.rows?.[sessionId];
       const durable = projection(sessions, sessionId).omdOverview;
       const agents = useMemo(() => collectAgents(sessionId, sessions, statuses), [sessionId, sessions, statuses]);
       const refreshProjection = useCallback(id => {
@@ -131,27 +131,31 @@ export function applySessionOverview(ctx) {
         // revision marker or an unbounded render-driven retry loop.
         for (const issue of agents.projectionIssues) if (issue.state === 'idle') refreshProjection(issue.id);
       }, [agents.projectionIssues, refreshProjection]);
-      const data = useMemo(() => {
+      const directory = useMemo(() => {
         const rows = agents.rows.map(row => ({ ...row, rootId: sessionId }))
           .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-        const commands = (jobsState?.rows?.[sessionId] ?? []).filter(job => ['bash', 'pwsh'].includes(job.kind));
-        const jobs = commands.filter(job => job.status === 'running')
-          .sort((a, b) => b.startedAt - a.startedAt);
-        return { ...agents, rows, active: rows.filter(row => ['running', 'provisioning'].includes(row.status)),
-          context: props, ready: Boolean(durable), refreshProjection,
-          outputs: durable?.outputs?.toReversed() ?? [], sources: durable?.sources?.toReversed() ?? [],
-          jobs, hasJobs: commands.length > 0, whalePath,
+        return { ...agents, rows, byId: new Map(rows.map(row => [row.id, row])),
+          active: rows.filter(row => row.status === 'running' || row.status === 'provisioning') };
+      }, [agents, sessionId]);
+      const outputs = useMemo(() => durable?.outputs?.toReversed() ?? [], [durable?.outputs]);
+      const sources = useMemo(() => durable?.sources?.toReversed() ?? [], [durable?.sources]);
+      const loadImage = useCallback(attachment => chatActions.get(sessionId)?.loadImage?.(attachment), [sessionId]);
+      const data = useMemo(() => {
+        const commands = (jobRows ?? []).filter(job => job.kind === 'bash' || job.kind === 'pwsh');
+        const jobs = commands.filter(job => job.status === 'running').sort((a, b) => b.startedAt - a.startedAt);
+        return { ...directory, context: props, ready: Boolean(durable), refreshProjection,
+          outputs, sources, jobs, hasJobs: commands.length > 0, whalePath,
           openAgent, openPage: section => openPage(sessionId, section), openJob: id => openPage(sessionId, 'jobs', { jobId: id }),
           openMainAgent: row => scope.uiWorkspace.openSession({ parentSessionId: row.parentId, childSessionId: row.id, mode: row.mode }),
           addSources: () => addSources(sessionId),
-          loadImage: attachment => chatActions.get(sessionId)?.loadImage?.(attachment),
+          loadImage,
           openResource: row => {
             if (!row.url) return openFile(sessionId, row.path);
             const open = chatActions.get(sessionId)?.openExternalLink;
             return open ? open(row.url) : window.open(row.url, '_blank', 'noopener,noreferrer');
           },
         };
-      }, [agents, jobsState, sessionId, durable, refreshProjection]);
+      }, [directory, jobRows, sessionId, durable, refreshProjection, outputs, sources, loadImage]);
       const computerActive = useSyncExternalStore(subscribe, () => activeComputers.has(sessionId));
       const hasContent = Boolean(data.outputs.length || data.sources.length || data.rows.length || data.teams.length || data.workflows.length || data.jobs.length || computerActive);
       const blank = sessions.byId?.[sessionId]?.blank === true;
@@ -225,7 +229,16 @@ export function applySessionOverview(ctx) {
       const rows = useMemo(() => jobsNative.ordered(state?.rows?.[sessionId] ?? []), [state?.rows?.[sessionId]]);
       const [expanded, setExpanded] = useState(tab.navigation?.params?.jobId), [armed, setArmed] = useState(null), [error, setError] = useState(null), [now, setNow] = useState(Date.now);
       const [settledOpen, setSettledOpen] = useState(undefined), [clearedKeys, setClearedKeys] = useState(() => new Set());
-      const liveRows = rows.filter(jobsNative.isLive).sort((a, b) => b.startedAt - a.startedAt), settledRows = rows.filter(job => !jobsNative.isLive(job) && !clearedKeys.has(String(job.id)));
+      const { liveRows, settledRows, running } = useMemo(() => {
+        const liveRows = [], settledRows = [];
+        let running = false;
+        for (const job of rows) {
+          if (job.status === 'running') running = true;
+          if (jobsNative.isLive(job)) liveRows.push(job);
+          else if (!clearedKeys.has(String(job.id))) settledRows.push(job);
+        }
+        return { liveRows: liveRows.sort((a, b) => b.startedAt - a.startedAt), settledRows, running };
+      }, [rows, clearedKeys]);
       const settledExpanded = settledOpen ?? liveRows.length === 0;
       useEffect(() => scope.jobs.watchRows(sessionId), [sessionId]);
       useEffect(() => {
@@ -233,9 +246,13 @@ export function applySessionOverview(ctx) {
         setExpanded(id);
         if (id != null) { setSettledOpen(true); setClearedKeys(keys => { const next = new Set(keys); next.delete(String(id)); return next; }); }
       }, [tab.navigation?.params?.nonce]);
-      const observable = [...liveRows, ...(settledExpanded ? settledRows : [])].find(row => row.id === expanded && jobsNative.isObservable(row))?.id;
+      const observable = useMemo(() => {
+        if (expanded == null) return;
+        const selected = row => row.id === expanded && jobsNative.isObservable(row);
+        return liveRows.find(selected)?.id ?? (settledExpanded ? settledRows.find(selected)?.id : undefined);
+      }, [liveRows, settledRows, settledExpanded, expanded]);
       useEffect(() => { if (!observable || !tab.visible) return; return scope.jobs.observe(sessionId, observable); }, [sessionId, observable, tab.visible]);
-      useEffect(() => { if (!tab.visible || !rows.some(row => row.status === 'running')) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [tab.visible, rows]);
+      useEffect(() => { if (!tab.visible || !running) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [tab.visible, running]);
       useEffect(() => { if (!armed) return; const timer = setTimeout(() => setArmed(null), 4000); return () => clearTimeout(timer); }, [armed]);
       const t = scope.locale.bind('omdOverviewJobs');
       const clearSettled = () => {
@@ -259,19 +276,19 @@ export function applySessionOverview(ctx) {
       if (!data) return <div role="status" style={{ padding: 20 }}>正在加载会话总览…</div>;
       const panels = [];
       if (props.variant === 'agents') {
-        for (const { id, team } of data.teams) panels.push({ id: `team-${id}`, groupId: id, memberIds: [], title: `Agent Team${id === props.sessionId ? '' : ' · ' + (data.rows.find(row => row.id === id)?.label || id)}`, content: <teamNative.TeamPanel sessionId={id}
+        for (const { id, team } of data.teams) panels.push({ id: `team-${id}`, groupId: id, memberIds: [], title: `Agent Team${id === props.sessionId ? '' : ' · ' + (data.byId.get(id)?.label || id)}`, content: <teamNative.TeamPanel sessionId={id}
           useProjection={() => team} useSessions={props.useSessions} t={scope.locale.bind('omdOverviewTeam')}/> });
-        for (const node of data.workflows) panels.push({ id: `workflow-${node.id}`, groupId: node.id, memberIds: node.data.phases.flatMap(phase => phase.members.map(member => member.childId)), title: `Workflow · ${node.data.name}`, content: React.createElement(workflowNative.WorkflowPanel, {
+        for (const node of data.workflows) panels.push({ id: `workflow-${encodeURIComponent(node.groupId)}`, groupId: node.groupId, memberIds: node.data.phases.flatMap(phase => phase.members.map(member => member.childId)), title: `Workflow · ${node.data.name}`, content: React.createElement(workflowNative.WorkflowPanel, {
           ...data.context, sessionId: node.ownerId ?? props.sessionId, node, renderAvatar: id => <Whale id={id}/>, t: scope.locale.bind('workflowRun'), openSession: target => {
             const id = typeof target === 'string' ? target : target.childSessionId;
-            const row = data.rows.find(row => row.id === id); return row ? openAgent(row) : scope.uiWorkspace.openSession(target);
+            const row = data.byId.get(id); return row ? openAgent(row) : scope.uiWorkspace.openSession(target);
           },
         }) });
       }
       const issues = data.projectionIssues.filter(issue => props.variant === 'agents' || issue.id === props.sessionId);
       return <div style={{ height: '100%', overflow: 'auto', paddingBlock: 12 }}>
         {issues.map(issue => <div key={issue.id} className={jobsNative.styles.notice} role={issue.state === 'error' ? 'alert' : 'status'}>
-          {data.rows.find(row => row.id === issue.id)?.label || '会话总览'}：{issue.state === 'error' ? issue.error || '读取失败'
+          {data.byId.get(issue.id)?.label || '会话总览'}：{issue.state === 'error' ? issue.error || '读取失败'
             : issue.state === 'migration-required' ? '请先打开此会话完成历史迁移。'
               : issue.state === 'ready' ? '当前宿主未提供总览，请重新启用插件后刷新。' : '正在读取…'}
           {['error', 'migration-required'].includes(issue.state) && <Button size="sm" onClick={() => data.refreshProjection(issue.id)}>重试读取</Button>}
@@ -304,8 +321,13 @@ export function applySessionOverview(ctx) {
         const { tab } = props.useTabInfo();
         let parentId, childId;
         try { const url = new URL(tab.contentId); parentId = url.searchParams.get('parent'); childId = decodeURIComponent(url.pathname.split('/').at(-1)); } catch {}
-        const all = useSyncExternalStore(subscribe, () => [...states.values()].find(data => data.rows.some(row => row.id === childId)));
-        const data = all, row = data?.rows.find(row => row.id === childId);
+        const data = useSyncExternalStore(subscribe, () => {
+          for (const entry of states.values()) {
+            const child = entry.byId.get(childId);
+            if (child && (!parentId || child.parentId === parentId)) return entry;
+          }
+        });
+        const row = data?.byId.get(childId);
         // Return through this native tab's placement, reusing its pane's overview.
         const returnToOverview = section => tab.actions.openTab(pageKind(section), { replaceTab: true });
         return <div style={{ height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>

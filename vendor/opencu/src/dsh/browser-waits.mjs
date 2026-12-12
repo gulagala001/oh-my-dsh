@@ -104,7 +104,7 @@ export function createBrowserWaits(context) {
         let selected;
         for (;;) {
           control.check();
-          const records = await context.downloads(false);
+          const records = await context.downloads(false, selected);
           control.check();
           selected ??= records.filter(item => !seen.has(item.id) && (item.startedAtMs ?? Date.parse(item.createdAt)) >= startedAt && context.ownsDownload(item,scope))
             .sort((a,b) => (a.startedAtMs ?? Date.parse(a.createdAt))-(b.startedAtMs ?? Date.parse(b.createdAt)) || a.id.localeCompare(b.id))[0]?.id;

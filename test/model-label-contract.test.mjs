@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { ProjectlessDrafts } from '../src/client/projectless-state.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,10 +12,11 @@ import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 
 const require = createRequire(import.meta.url), React = require('react');
-const { transformSync } = require('esbuild');
+const { buildSync, transformSync } = require('esbuild');
 const source = await readFile(new URL('../src/client/model-panel.jsx', import.meta.url), 'utf8');
 const { code } = transformSync(source + '\nexport { ModelPanel };', { loader: 'jsx', format: 'cjs', target: 'es2022' });
-const projectlessCode = transformSync(await readFile(new URL('../src/client/projectless-state.mjs', import.meta.url), 'utf8'), { format: 'cjs', target: 'es2022' }).code;
+const projectlessCode = buildSync({ entryPoints: [fileURLToPath(new URL('../src/client/projectless-state.mjs', import.meta.url))],
+  bundle: true, write: false, format: 'cjs', target: 'es2022' }).outputFiles[0].text;
 const motionCode = transformSync(await readFile(new URL('../src/client/motion.mjs', import.meta.url), 'utf8'), { format: 'cjs', target: 'es2022' }).code;
 function load(pane, runtime = {}) {
   const hooks = { ...React, useCallback: fn => fn, useEffect() {}, useLayoutEffect() {}, useMemo: fn => fn(),

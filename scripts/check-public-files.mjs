@@ -1,7 +1,9 @@
 import {execFileSync} from 'node:child_process';
+import { unpackReport } from './npm-pack.mjs';
 import {fileURLToPath} from 'node:url';
-import {readFileSync} from 'node:fs';
-import {assertPackageScope,assertPackageDocumentation} from './package-policy.mjs';
+import {readFileSync, existsSync} from 'node:fs';
+import { prepareVendorInputs } from './vendor-inputs.mjs';
+import { assertEmbeddedPackages, assertPackageScope, assertPackageDocumentation, assertBundledOpenCU, assertPackageEntrypoints } from './package-policy.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const pkg=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
 const license=readFileSync(new URL('../LICENSE',import.meta.url),'utf8');
@@ -10,14 +12,23 @@ const forbidden=p=> /(?:^|\/)(?:AGENTS|CLAUDE|AI_README|PLAN|REFERENCE|COMPONENT
 const check=(paths,label)=>{const bad=paths.filter(forbidden);if(bad.length)throw Error(label+': '+bad.join('\n'));};
 const git=args=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:64*1024*1024});
 check(git(['ls-files','--cached','--others','--exclude-standard','-z']).split('\0').filter(Boolean),'Git public files');
-const base=git(['rev-parse','origin/main']).trim();
-for(const ref of git(['rev-list',`${base}..HEAD`]).trim().split('\n').filter(Boolean)) check(git(['ls-tree','-r','--name-only','-z',ref]).split('\0').filter(Boolean),'New history '+ref);
+// Inspect changed paths in one walk, including files removed later in the same
+// branch and both parents of merges. A local-only clone checks all its history.
+const base = git(['for-each-ref', '--format=%(objectname)', 'refs/remotes/origin/main']).trim();
+const range = base ? base + '..HEAD' : 'HEAD';
+check(git(['log', '--root', '--no-renames', '-m', '--format=', '--name-only', '--diff-filter=AMT', '-z', range])
+  .split('\0').filter(Boolean), 'New history ' + range);
+prepareVendorInputs(root);
 const packArgs = ['pack', '--ignore-scripts', '--dry-run', '--json'];
 const npm = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : 'npm';
 const npmArgs = process.platform === 'win32' ? ['/d', '/c', 'npm.cmd', ...packArgs] : packArgs;
-const packed=JSON.parse(execFileSync(npm,npmArgs,{cwd:root,encoding:'utf8',maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe']}))[0];
-check(packed.files.map(f=>f.path),'Actual npm package');
-assertPackageScope(packed.files.map(f=>f.path));
-assertPackageDocumentation(packed.files.map(f=>f.path),file=>readFileSync(new URL('../'+file,import.meta.url)));
-if(!packed.files.some(f=>f.path==='LICENSE'))throw Error('Actual package is missing the OMD license');
+const packed = unpackReport(execFileSync(npm,npmArgs,{cwd:root,encoding:'utf8',maxBuffer:64*1024*1024,stdio:['ignore','pipe','pipe']}));
+const files = packed.files.map(file => file.path);
+check(files, 'Actual npm package');
+assertPackageScope(files);
+assertEmbeddedPackages(files, file => readFileSync(new URL('../' + file, import.meta.url)), existsSync(new URL('../lib/client.js', import.meta.url)));
+assertPackageDocumentation(files, file => readFileSync(new URL('../' + file, import.meta.url)));
+assertBundledOpenCU(files, JSON.parse(readFileSync(new URL('../vendor/opencu.json', import.meta.url))).files);
+if (existsSync(new URL('../lib/client.js', import.meta.url))) assertPackageEntrypoints(files, pkg);
+if (!files.includes('LICENSE')) throw Error('Actual package is missing the OMD license');
 console.log(`Public files/history/package passed (${packed.files.length} package files).`);

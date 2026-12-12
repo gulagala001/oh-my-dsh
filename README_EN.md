@@ -2,6 +2,8 @@
 
 <h1 align="center">Oh My DSH</h1>
 
+> **The local development build targets DSH 0.3.0 Alpha 1.** Your default preset stays in place. Choose **Oh My DSH** or **OMD PTC** for a new session. For browser enhancements, enable DSH Computer Use first, then enable the enhancement in **Settings → Oh My DSH → Features**. The release links and requirements below describe the previous public build.
+
 <p align="center"><strong>A more capable DSH workspace for sustained work.</strong><br>DeepSeek Harness plugin</p>
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
@@ -38,7 +40,7 @@ https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9
 
 Let running tasks finish, then enable OMD or restart DSH when prompted. Your settings and conversations stay. For older DSH versions, upgrading and removal, see the [installation guide](docs/install_EN.md). Checksums: [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/SHA256SUMS).
 
-> By default OMD lets the AI read and write files and run commands without asking each time. Permissions you set in your profile take precedence.
+> DSH controls file access, command approvals and sandbox settings.
 
 ### 2. Try one thing
 
@@ -89,7 +91,7 @@ A new chat gets its own folder and keeps using it; renaming the chat does not mo
 
 ### Operates browsers and your computer
 
-OpenCU is built in. The AI can read web pages, fill in forms and click buttons, and also operate desktop apps. It works in the background by default without taking over your windows, and you can circle a spot on the page to tell it what to change. In the DSH desktop app you can also watch an embedded browser.
+DSH handles desktop actions and permissions. The bundled OpenCU adds managed browsing, Chrome and Edge connections, annotations and downloads. Turning off the enhancement leaves native desktop control available. Turning off DSH Computer Use suspends the enhancement and retains the preference.
 
 [Computer and browser](docs/computer-use.md)
 
@@ -150,7 +152,7 @@ Check that it went into the DSH you actually use (the desktop and web versions u
 <details>
 <summary>Why is there no embedded browser?</summary>
 
-After installing OMD in the stock DSH desktop app on Windows or macOS, open **Settings → Computer and browsers** to check which sidebar, annotation, preview and floating monitor features are available in the current window. If the sidebar is unavailable, the AI can use a separate browser or a connected Chrome or Edge browser. [Computer and browser](docs/computer-use.md)
+Enable DSH **Computer Use** under **Plugins → More**, then turn on the browser enhancement in **Settings → Oh My DSH → Features**. Check sidebar and preview support in **Settings → Computer and browsers**. You can also use a managed browser or an authorized Chrome or Edge connection. [Guide](docs/computer-use.md)
 
 </details>
 

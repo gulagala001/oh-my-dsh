@@ -5,10 +5,10 @@ export function installBackground(ctx, hub, isX) {
   const snapshots = new WeakMap(), registered = new WeakMap(), waiting = new WeakMap();
   hub.backgroundOptions = agent => snapshots.get(agent) ?? {};
   hub.prepareBackground = agent => {
-    const options = isX(agent.session) && agent.session.header.origin !== 'subagent' && hub.config().backgroundTasksEnabled
+    const jobs = ctx.get('jobs');
+    const options = jobs?.setOwnerOptions && isX(agent.session) && agent.session.header.origin !== 'subagent' && hub.config().backgroundTasksEnabled
       ? { softYieldMs: 10000, interruptibleWait: true, completionPreviewBytes: 2048, completionBatchBytes: 8192 } : {};
     snapshots.set(agent, options);
-    const jobs = ctx.get('jobs');
     // Cordis returns a fresh traced proxy on every read of the same service.
     const instance = jobs?.[symbols.original] ?? jobs;
     const previous = registered.get(agent);

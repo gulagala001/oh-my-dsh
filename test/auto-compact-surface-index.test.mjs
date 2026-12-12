@@ -6,16 +6,17 @@ import { PREPARE_TOOL } from '../src/context/prompts.mjs';
 
 // Real production modules, synthetic session/pipeline; no model or filesystem I/O.
 function fixture(count = 12, recordCount = 4, mode = 'detail') {
-  let maps = 0, tokens = 100;
-  const selected = [], batchMaps = [];
-  const nodes = Array.from({ length: count }, (_, seq) => seq);
-  // createSurfaceIndex maps the surface. Count only up to applyReady, before
-  // later backlog calculations, without instrumenting production source.
-  Object.defineProperty(nodes, 'map', { value(...args) {
-    maps++;
-    return Array.prototype.map.apply(this, args);
+  let nodeReads = 0, tokens = 100;
+  const selected = [], batchReads = [];
+  const seqs = Array.from({ length: count }, (_, seq) => seq);
+  // Count actual indexed reads regardless of whether the indexer uses a loop
+  // or Array.map. The independent JSON fingerprint reads the original value.
+  const nodes = new Proxy(seqs, { get(target, key, receiver) {
+    if (key === 'toJSON') return () => seqs;
+    if (typeof key === 'string' && /^\d+$/.test(key)) nodeReads++;
+    return Reflect.get(target, key, receiver);
   } });
-  const events = Array.from(nodes, seq => ({ seq, type: 'assistant/message',
+  const events = Array.from(seqs, seq => ({ seq, type: 'assistant/message',
     data: { message: { role: 'assistant', content: [{ type: 'text', text: `message ${seq}` }] } } }));
   const session = { id: 'synthetic', header: {}, surface: { nodes },
     eventAt: seq => events.find(event => event.seq === seq),
@@ -38,13 +39,13 @@ function fixture(count = 12, recordCount = 4, mode = 'detail') {
     hub: { ctx: { tokenMeter: { measure: () => ({ totalTokens: tokens }) } }, action() {}, event() {} },
     adapter: { pairing: { before: () => true, after: () => true }, message: text => ({ role:'user',content:[{type:'text',text}] }) },
     async applyReady(_agent, { ids }) {
-      selected.push(ids); batchMaps.push(maps); tokens = 0;
+      selected.push(ids); batchReads.push(nodeReads); tokens = 0;
       return { changed: true };
     },
     call() { throw Error('Unexpected model request'); },
   };
-  return { session, agent, state, pipeline, config, selected, batchMaps, events,
-    get maps() { return maps; }, set tokens(value) { tokens = value; } };
+  return { session, agent, state, pipeline, config, selected, batchReads, events,
+    get nodeReads() { return nodeReads; }, set tokens(value) { tokens = value; } };
 }
 
 function assertReleased(f) {
@@ -57,7 +58,7 @@ test('Auto Compact builds one surface index for a synchronous record batch', asy
   const f = fixture();
   await new AutoCompaction(f.pipeline).check(f.agent);
   assert.deepEqual(f.selected, [['r0', 'r1', 'r2', 'r3']]);
-  assert.deepEqual(f.batchMaps, [1]);
+  assert.deepEqual(f.batchReads, [f.session.surface.nodes.length]);
   assertReleased(f);
 });
 
@@ -65,14 +66,14 @@ test('Auto Compact adds no filter index work when there are no active records', 
   for (const allMerged of [false, true]) {
     const f = fixture(12, allMerged ? 4 : 0);
     if (allMerged) f.state.records.forEach(record => { record.mergedInto = 'other'; });
-    let reads = 0, filterMaps;
+    let reads = 0, filterReads;
     // Fourth token read is immediately after the first filter, before backlog.
     f.pipeline.hub.ctx.tokenMeter.measure = () => {
-      if (++reads === 4) filterMaps = f.maps;
+      if (++reads === 4) filterReads = f.nodeReads;
       return { totalTokens: reads >= 4 ? 0 : 100 };
     };
     await new AutoCompaction(f.pipeline).check(f.agent);
-    assert.equal(filterMaps, 0);
+    assert.equal(filterReads, 0);
     assert.deepEqual(f.selected, []);
     assertReleased(f);
   }

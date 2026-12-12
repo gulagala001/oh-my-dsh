@@ -1,8 +1,7 @@
+import { api } from './api.mjs';
 import { setHostStyle } from '../../plugins/glyph-theme/src/shared/host-styles.mjs';
 import { Icon } from './native-icons.jsx';
 import { applyAppearanceBrand } from './appearance-brand.jsx';
-import { createConversation } from '../../lib/host/ui-conversation.factory.mjs';
-import { installSidebarSections } from './sidebar-sections.jsx';
 import { installTemporaryChat } from './temporary-chat.jsx';
 import { isOmdPreset } from '../legacy-identity.mjs';
 import { installDesktopLifecycle } from './desktop-lifecycle.mjs';
@@ -17,9 +16,8 @@ import { openConsole } from './console/nav.mjs';
 import css from './style.css';
 import workbenchCss from './workbench.css';
 import shellCss from './shell.css';
+import { bindComputerUse } from './computer-use.mjs';
 import { createOpenCU } from '../../vendor/opencu/lib/client.factory.mjs';
-import { createOpenInApp } from '../../lib/host/open-in-app.factory.mjs';
-import { createChat, composerStats } from '../../lib/host/ui-chat.factory.mjs';
 import { createChatSettings } from './chat-settings.mjs';
 import { installConversationLifecycle } from './conversation-lifecycle.mjs';
 
@@ -31,7 +29,7 @@ import { applyHistorySize } from './history-settings.jsx';
 import { applySkins } from './skins/settings.jsx';
 import { applyConversationRecords } from './conversation-records.jsx';
 import { applyEvidenceRecords } from './context-evidence.jsx';
-import { applyFeatureClients } from './recommended-plugins.jsx';
+import { applyFeatureClients } from './recommended-plugins.mjs';
 import { applyPromptOptimizer } from './prompt-optimizer.jsx';
 import { applyModelPanel } from './model-panel.jsx';
 import { applySubscriptionFast } from './subscription-fast.jsx';
@@ -56,12 +54,6 @@ import { applyFileContext } from './file-context.jsx';
 
 export { CONTEXT_UI_VERSION as contextUIVersion } from './context-client.mjs';
 
-const api = async (path, value, signal) => {
-  const response = await fetch(`oh-my-dsh/api${path}`, value === undefined ? { signal } : { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
-  return data;
-};
 const suffix = id => `?${id ? `session=${encodeURIComponent(id)}` : ''}`;
 function BetterTodoChip(props) {
   const preset = props.useSessions(s => s.byId[props.sessionId]?.projectionValues?.agentPreset);
@@ -116,32 +108,29 @@ function BetterTodoSessionChip({ sessionId, useSessionStatus }) {
 
 const cx = (...parts) => parts.filter(Boolean).join(' ');
 
-const hostConversation = createConversation(require), hostChat = createChat(require);
-// The embedded Conversation plugin provides both services during apply().
-// Waiting for either here would prevent their provider from ever starting.
-// Projectless drafts belong to this owner, before the enhancement child mounts.
-export const inject = [...new Set(['layout', 'remote.agentPresets', ...hostConversation.inject, ...hostChat.inject])].filter(name => name !== 'uiConversation' && name !== 'conversation');
+// Let the installed client own conversation, chat and open-in-app. Missing
+// optional services only postpone their own enhancements.
+export const inject = ['slots'];
 export async function apply(ctx) {
-  applyPresetProjection(ctx);
-  applyFileContext(ctx);
-  ctx.provide('omdConversationLifecycle', installConversationLifecycle(ctx));
   const report = applyStartupNotice(ctx);
-  const projectlessDrafts = applyProjectlessWorkspaces(ctx, { onError: error => report('新会话', error) });
-  await ctx.plugin(hostConversation, { settingsNamespace: 'omd-ui-conversation' });
-  const chatSettings = createChatSettings(() => ctx.configForms.get('omd-ui-chat'), () => () => {});
-  ctx.effect(() => () => chatSettings.dispose());
-  await ctx.plugin(hostChat, { settings: chatSettings });
+  const computer = bindComputerUse(ctx, () => createOpenCU(require), report);
   await mountOptionalClient(ctx, 'OMD 界面增强', async () => ({
-    inject: ['slots', 'sidebarRightTabs', 'sidebarRight', 'theme', 'configForms', 'layout', 'modules', 'remote.session', 'remote.subagents', 'conversation'],
-    apply: scope => applyEnhancements(scope, { chatSettings, projectlessDrafts, report }),
+    inject: ['slots', 'locale', 'connection', 'remote', 'layout', 'remote.agentPresets', 'sidebarRightTabs', 'sidebarRight', 'theme', 'configForms', 'modules', 'remote.session', 'remote.subagents', 'conversation', 'sessions', 'uiConversation', 'uiWorkspace', 'uiSession'],
+    apply: async scope => {
+      applyPresetProjection(scope);
+      applyFileContext(scope);
+      scope.provide('omdConversationLifecycle', installConversationLifecycle(scope));
+      const projectlessDrafts = applyProjectlessWorkspaces(scope, { onError: error => report('新会话', error) });
+      const chatSettings = createChatSettings(() => scope.configForms.get('ui-chat'), () => () => {});
+      scope.effect(() => () => chatSettings.dispose());
+      await applyEnhancements(scope, { chatSettings, projectlessDrafts, report, computer });
+    },
   }), report);
 }
 
-async function applyEnhancements(ctx, { chatSettings, projectlessDrafts, report }) {
+async function applyEnhancements(ctx, { chatSettings, projectlessDrafts, report, computer }) {
   applyPluginPreflight(ctx);
-  ctx.inject(['slots', 'locale', 'uiWorkspace'], installSidebarSections);
   const persona = await acquirePersonaClient(ctx, { embedded: true });
-  await mountOptionalClient(ctx, '打开工作目录', async () => createOpenInApp(require), report);
   applySessionTimeZone(ctx);
   applyFeatureClients(ctx, { 'dsh-deepseek-workbench': applyDeepSeekWorkbench, 'dsh-extensions': { apply: applyExtensions, inject: extensionsInject } });
   ctx.inject(['commandUi', 'sidebarRight', 'sidebarRightTabs', 'sessions', 'slots'], installTemporaryChat);
@@ -149,14 +138,9 @@ async function applyEnhancements(ctx, { chatSettings, projectlessDrafts, report 
   installDesktopLifecycle(ctx);
   await mountOptionalClient(ctx, '旁聊', async () => ({ inject: btwInject, apply: applyBtw }), report);
   await mountOptionalClient(ctx, '回合撤回', async () => ({ inject: rewindInject, apply: applyRewind }), report);
-  const provideOverviewPresenter = applySessionOverview(ctx);
-  await mountOptionalClient(ctx, '电脑操作', async () => {
-    const openCU = createOpenCU(require);
-    return { ...openCU, async apply(scope, config) {
-      await openCU.apply(scope, config);
-      scope.effect(() => provideOverviewPresenter(openCU.getOverviewSlot?.(scope) ?? openCU.OverviewSlot));
-    } };
-  }, report);
+  await mountOptionalClient(ctx, '会话总览', async () => ({
+    apply(scope) { scope.effect(() => computer.overview(applySessionOverview(scope))); },
+  }), report);
   const optimizer = applyPromptOptimizer(ctx);
   applyModelPanel(ctx, { beforeModelChoice: id => projectlessDrafts.beforeModelChoice(id), rememberModel: (id, selected, mode) => projectlessDrafts.rememberModel(id, selected, mode),
     preferredUltraEffort: (id, route, model) => projectlessDrafts.preferredUltraEffort(id, route, model) });
@@ -179,11 +163,11 @@ async function applyEnhancements(ctx, { chatSettings, projectlessDrafts, report 
     return () => { off(); tag.remove(); document.documentElement.classList.remove('omd-shell'); };
   });
   applyAppearanceBrand(ctx, getAppearanceRuntime);
-  applyOmdSettings(ctx, { optimizer: optimizer.preferences, persona });
+  applyOmdSettings(ctx, { optimizer: optimizer.preferences, persona, computer });
   ctx.effect(() => bindSettingsNavigation(ctx));
   ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({ name: 'conversation.session.header.utilities', id: 'omd-running', order: 25 }, RunningMarker));
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({ name: 'conversation.input.right', id: 'omd-better-todo', order: 100 }, BetterTodoChip));
-  applyConsole(ctx, { composerStats,
+  applyConsole(ctx, {
     performanceMode: { get: () => chatSettings.getSnapshot()?.value?.performanceUsage, subscribe: listener => chatSettings.subscribe(listener) } });
   applyConversationRecords(ctx);
   applyEvidenceRecords(ctx);

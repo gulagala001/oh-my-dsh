@@ -1,5 +1,1 @@
-Performs exact string replacement in an existing UTF-8 file.
-
-- Read the relevant content before editing. Pass the file text itself in `old_string`, without displayed line-number prefixes.
-- Match the exact text, including indentation. Use enough context to identify the intended occurrence; use `replace_all: true` only when every occurrence should change.
-- If a replacement fails, inspect the current content and adjust the match rather than repeatedly submitting the same stale text.
+Replace exact text in a UTF-8 file. Read the current area first. Copy `old_string` with its indentation and enough context for a unique match. Omit displayed line numbers. Set `replace_all: true` only for every occurrence. After a mismatch, reread and adjust the text.

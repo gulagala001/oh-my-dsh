@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { unpackReport } from './npm-pack.mjs';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
-import { assertPackageScope, assertPackageEntrypoints, assertPackageDocumentation } from './package-policy.mjs';
+import { assertEmbeddedPackages, assertPackageScope, assertPackageEntrypoints, assertPackageDocumentation } from './package-policy.mjs';
 import { checkClientGraph } from './check-opencu-client-graph.mjs';
 import { nativePackageModes } from './native-package-modes.mjs';
 
@@ -14,16 +15,20 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const nativeHelper = /^native\/bin\/darwin-(?:arm64|x64)\/OpenCU Helper\.app\/Contents\/MacOS\/opencu-native$/;
 
-// Run after the standard build. Runtime bytes have no path/whitespace exemption.
+// A local build can include working edits. Freeze that baseline before packing.
+// Release and CI entry points always require the committed inventory as well.
+export async function workingBaseline(directory = root) {
+  const [client, manifest, packageJson] = await Promise.all(['lib/client.js', 'vendor/opencu.json', 'package.json']
+    .map(file => readFile(join(directory, file))));
+  return { client, manifest, packageJson };
+}
 export async function deliveryBaseline(directory = root) {
   const committed = file => execFileSync('git', ['show', `HEAD:${file}`], { cwd: directory, maxBuffer: 64 * 1024 * 1024 });
-  const tracked = file => execFileSync('git', ['ls-files', '--', file], { cwd: directory, encoding: 'utf8' }).trim() !== '';
-  const client = await readFile(join(directory, 'lib/client.js'));
-  // Only release tag commits carry the built runtime; main ignores lib/.
-  if (tracked('lib/client.js')) assert(client.equals(committed('lib/client.js')), 'Rebuilt lib/client.js differs from HEAD; rebuild and commit the actual runtime bytes');
-  const manifest = committed('vendor/opencu.json');
-  assert(manifest.equals(await readFile(join(directory, 'vendor/opencu.json'))), 'vendor/opencu.json differs from HEAD');
-  return { client, manifest, packageJson: await readFile(join(directory, 'package.json')) };
+  const baseline = await workingBaseline(directory);
+  const tracked = execFileSync('git', ['ls-files', '--', 'lib/client.js'], { cwd: directory, encoding: 'utf8' }).trim();
+  if (tracked) assert(baseline.client.equals(committed('lib/client.js')), 'Rebuilt lib/client.js differs from HEAD; rebuild and commit the actual runtime bytes');
+  assert(baseline.manifest.equals(committed('vendor/opencu.json')), 'vendor/opencu.json differs from HEAD');
+  return baseline;
 }
 
 // npm pack emits regular-file USTAR entries. Read them once, without extracting
@@ -65,7 +70,9 @@ export function verifyDeliveryArchive(archive, baseline) {
   const paths = [...files.keys()].map(name => name.slice('package/'.length));
   assertPackageScope(paths);
   assert(files.get('package/package.json')?.bytes.equals(baseline.packageJson), 'Packed package.json differs from the source manifest');
-  assertPackageEntrypoints(paths, JSON.parse(baseline.packageJson));
+  const pkg = JSON.parse(baseline.packageJson);
+  assertPackageEntrypoints(paths, pkg);
+  if (pkg.name === 'oh-my-dsh') assertEmbeddedPackages(paths, name => files.get('package/' + name).bytes);
   assertPackageDocumentation(paths, name => files.get('package/' + name).bytes);
   assert(files.get('package/lib/client.js')?.bytes.equals(baseline.client), 'Packed lib/client.js differs from the rebuilt HEAD runtime');
   assert(files.get('package/vendor/opencu.json')?.bytes.equals(baseline.manifest), 'Packed vendor/opencu.json differs from HEAD');
@@ -103,7 +110,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     let archive = process.argv[2];
     if (!archive) {
       temporary = await mkdtemp(join(tmpdir(), 'omd-delivery-'));
-      const [packed] = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', temporary], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
+      const packed = unpackReport(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', temporary], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 }));
       archive = join(temporary, packed.filename);
       // Match pack-local for this owned temporary package. Supplied archives
       // remain read-only and must already carry the correct executable modes.

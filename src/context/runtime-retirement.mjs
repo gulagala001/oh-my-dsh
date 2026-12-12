@@ -7,7 +7,7 @@ export class RuntimeRetirement {
     const release = Promise.withResolvers(); this.runtimeReleased = release.promise;
     return () => release.resolve();
   }
-  hostActive() { return this.hub.ctx.root?.fiber.state === 2; } // Cordis FiberState.ACTIVE
+  hostActive() { return (this.hub.ctx[Symbol.for('cordis.root')] ?? this.hub.ctx.root)?.fiber.state === 2; } // Cordis FiberState.ACTIVE
   track(agent) {
     const known = this.owners.get(agent.session.id);
     if (known?.agent === agent) return;

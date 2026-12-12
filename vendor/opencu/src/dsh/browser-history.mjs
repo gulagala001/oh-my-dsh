@@ -44,25 +44,26 @@ export function createBrowserHistory(getDirectory) {
   return {
     async handle(method, args = {}) {
       if (method === 'record') {
-        const url = new URL(args.url);
+        const url = new URL(args.url), { id, title, isActorVisit } = args;
         if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only visited web addresses belong in browser history');
         return change(rows => {
-          const existing = rows.find(row => row.id === args.id);
-          const entry = { id: existing?.id ?? randomUUID(), url: url.href, title: String(args.title || url.hostname),
-            visitTime: existing?.visitTime ?? Date.now(), isActorVisit: args.isActorVisit === true };
+          const existing = rows.find(row => row.id === id);
+          const entry = { id: existing?.id ?? randomUUID(), url: url.href, title: String(title || url.hostname),
+            visitTime: existing?.visitTime ?? Date.now(), isActorVisit: isActorVisit === true };
           if (existing) Object.assign(existing, entry); else rows.unshift(entry);
           return entry;
         });
       }
       if (method === 'remove') {
         if (!Array.isArray(args.entries)) throw new Error('Expected history entries to remove');
+        const days = new Map();
+        for (const item of args.entries) {
+          let selected = days.get(item.url);
+          if (!selected) days.set(item.url, selected = new Set());
+          selected.add(new Date(item.visitTime).toDateString());
+        }
+        if (!days.size) return { removed: true };
         return change(rows => {
-          const days = new Map();
-          for (const item of args.entries) {
-            let selected = days.get(item.url);
-            if (!selected) days.set(item.url, selected = new Set());
-            selected.add(new Date(item.visitTime).toDateString());
-          }
           let retained = 0;
           for (const row of rows) if (!days.get(row.url)?.has(new Date(row.visitTime).toDateString())) rows[retained++] = row;
           rows.length = retained;
@@ -72,6 +73,7 @@ export function createBrowserHistory(getDirectory) {
       if (method === 'clear') {
         if (!Array.isArray(args.dataTypes) || args.dataTypes.some(type => type !== 'history')) throw new Error('This browser host cannot clear the requested storage categories; no browsing data was changed');
         const start = startTime(args.timeRange);
+        if (!args.dataTypes.length) return { cleared: true };
         return change(rows => {
           let retained = 0;
           for (const row of rows) if (!(row.visitTime >= start)) rows[retained++] = row;
@@ -86,20 +88,37 @@ export function createBrowserHistory(getDirectory) {
         const query = String(args.text || '').toLowerCase();
         const offset = Math.max(0, Math.floor(Number(args.offset) || 0));
         const count = Math.min(100, Math.max(1, Math.floor(Number(args.maxResults) || 100)));
-        const found = []; let matched = 0;
-        for (const row of rows) {
-          if (!(row.visitTime >= (args.startTime ?? 0) && row.visitTime < (args.endTime ?? Infinity)
-            && `${row.title} ${row.url}`.toLowerCase().includes(query)
-            && (args.visitSource === 'agent' ? row.isActorVisit : args.visitSource === 'other' ? !row.isActorVisit : true))) continue;
-          if (matched++ < offset) continue;
-          found.push(row);
-          if (found.length === count) break;
+        // Reuse one incrementally scanned query per verified file version.
+        // Fetching the first page still stops at its last matching row.
+        const start = args.startTime ?? 0, end = args.endTime ?? Infinity, source = args.visitSource;
+        const cache = cached?.value === rows ? cached : {};
+        let result = cache.search;
+        if (!result || result.query !== query || result.start !== start || result.end !== end || result.source !== source) {
+          result = cache.search = { query, start, end, source, cursor: 0, matches: [] };
         }
-        return structuredClone(found);
+        while (result.cursor < rows.length && result.matches.length < offset + count) {
+          const row = rows[result.cursor++];
+          if (row.visitTime >= start && row.visitTime < end
+            && (source === 'agent' ? row.isActorVisit : source === 'other' ? !row.isActorVisit : true)
+            && (!query || `${row.title} ${row.url}`.toLowerCase().includes(query))) result.matches.push(row);
+        }
+        return structuredClone(result.matches.slice(offset, offset + count));
       }
       if (method === 'summary') {
-        const sites = [...new Set(rows.filter(row => row.visitTime >= startTime(args.timeRange)).map(row => new URL(row.url).hostname))];
-        return { history: { siteCount: sites.length, firstSite: sites[0] ?? '' } };
+        const start = startTime(args.timeRange), cache = cached?.value === rows ? cached : {};
+        let summary = cache.summary;
+        // Advancing the cutoff only changes the answer after the earliest
+        // matching visit falls out. A backward clock change requires a rescan.
+        if (!summary || start < summary.start || start > summary.earliest) {
+          const sites = new Set();
+          let earliest = Infinity;
+          for (const row of rows) if (row.visitTime >= start) {
+            sites.add(new URL(row.url).hostname);
+            earliest = Math.min(earliest, row.visitTime);
+          }
+          summary = cache.summary = { start, earliest, siteCount: sites.size, firstSite: sites.values().next().value ?? '' };
+        }
+        return { history: { siteCount: summary.siteCount, firstSite: summary.firstSite } };
       }
       throw new Error(`Unknown browser history operation: ${method}`);
     },

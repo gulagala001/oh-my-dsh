@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs';
 
 /** The desktop writes bytes into this private directory; the plugin owns durable metadata. */
 export function createSidebarDownloads(getDataDir) {
-  let records, directory, index, loading, tail = Promise.resolve();
+  let records, directory, index, loading, sorted, filter, tail = Promise.resolve();
   const live = new Set();
   const active = record => ['started', 'in_progress', 'paused'].includes(record.status);
   const legacyInterruption = 'The download was interrupted when its desktop host exited';
@@ -36,9 +36,10 @@ export function createSidebarDownloads(getDataDir) {
     return { ...record, status: 'failed', error: 'The desktop host has not confirmed that this download is still active',
       canPause: false, canResume: false, canCancel: false };
   }
-  async function retainedFile(record) {
+  const removable = (record, since) => !record.removed && (record.startedAtMs ?? record.updatedAtMs) >= since && !active(visible(record));
+  async function retainedFile(record, base = () => realpath(directory)) {
     const actual = await realpath(record.path);
-    if (!actual.startsWith(`${await realpath(directory)}${sep}`)) throw Object.assign(new Error('Retained download escaped storage'), { code: 'INVALID_FILE' });
+    if (!actual.startsWith(`${await base()}${sep}`)) throw Object.assign(new Error('Retained download escaped storage'), { code: 'INVALID_FILE' });
     const info = await stat(actual);
     if (!info.isFile() || info.size !== (record.bytes ?? record.receivedBytes)) throw Object.assign(new Error('Retained download size changed'), { code: 'DELIVERY_CHANGED' });
     return { actual, info };
@@ -58,16 +59,21 @@ export function createSidebarDownloads(getDataDir) {
     return next;
   }
   async function ready() {
+    if (records) return;
     directory ??= join(resolve(getDataDir()), 'sidebar-downloads');
     index ??= join(directory, 'index.json');
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    if (records) return;
     if (!loading) loading = (async () => {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
       let next;
       try { next = JSON.parse(await readFile(index, 'utf8')); }
       catch (error) { if (error.code !== 'ENOENT') throw error; next = []; }
       if (!Array.isArray(next)) throw new Error('Invalid sidebar download history');
-      next = new Map(next.map(value => { const record = normalize(value); return [record.id, record]; }));
+      const rows = next;
+      next = new Map();
+      for (const value of rows) {
+        const record = normalize(value);
+        next.set(record.id, record.removed ? record : select(next.get(record.id), record));
+      }
       for (const id of await readdir(directory)) {
         if (!/^[a-f0-9-]{36}$/.test(id)) continue;
         const previous = next.get(id);
@@ -86,12 +92,14 @@ export function createSidebarDownloads(getDataDir) {
   async function persist(next) {
     try {
       await writeFile(`${index}.tmp`, JSON.stringify([...next.values()]), { mode: 0o600 });
-      await rename(`${index}.tmp`, index); records = next;
+      await rename(`${index}.tmp`, index);
+      records = next; sorted = filter = undefined;
     } finally { await unlink(`${index}.tmp`).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
   }
   return {
     async location() { await ready(); return directory; },
-    update(value) {
+    update(input) {
+      const value = structuredClone(input);
       const work = tail.then(async () => {
         await ready();
         const candidate = normalize(value, Date.now()), previous = records.get(candidate.id);
@@ -99,7 +107,7 @@ export function createSidebarDownloads(getDataDir) {
         // A repeat of the same completion may recover a file unavailable when
         // first reported. It cannot change the identity or completed byte count.
         if (record === previous && !previous.removed && previous.status === 'complete' && !previous.sha256 &&
-          candidate.status === 'complete' && candidate.filename === previous.filename && candidate.receivedBytes === previous.bytes) {
+          candidate.status === 'complete' && candidate.filename === previous.filename && (candidate.receivedBytes ?? candidate.bytes) === (previous.bytes ?? previous.receivedBytes)) {
           const verified = await completed(previous);
           if (JSON.stringify(verified) !== JSON.stringify(previous)) record = verified;
         } else if (record !== previous) record = await completed(record);
@@ -108,21 +116,36 @@ export function createSidebarDownloads(getDataDir) {
         }
         if (active(record) && !record.removed && candidate.updatedAtMs >= record.updatedAtMs) live.add(record.id);
         else if (!active(record) || record.removed) live.delete(record.id);
-        return visible(record);
+        return structuredClone(visible(record));
       });
       tail = work.catch(() => {}); return work;
     },
-    async list({ text = '', offset = 0, maxResults = 100 } = {}) {
+    async list({ id, text = '', offset = 0, maxResults = 100 } = {}) {
       await tail; await ready();
       const needle = String(text).toLowerCase();
-      const found = [...records.values()].filter(item => !item.removed && `${item.filename}\n${item.url}`.toLowerCase().includes(needle))
-        .sort((a, b) => b.startedAtMs - a.startedAtMs).slice(Math.max(0, offset), Math.max(0, offset) + Math.min(1000, Math.max(1, maxResults)));
+      const matches = item => `${item.filename}\n${item.url}`.toLowerCase().includes(needle);
+      let items;
+      if (id !== undefined) {
+        // The download selected by a wait may now be beyond the first page.
+        const item = records.get(id);
+        items = item && !item.removed && (!needle || matches(item)) ? [item] : [];
+      } else {
+        sorted ??= [...records.values()].filter(item => !item.removed)
+          .sort((a, b) => (b.startedAtMs ?? b.updatedAtMs) - (a.startedAtMs ?? a.updatedAtMs));
+        if (needle && filter?.needle !== needle) filter = { needle, rows: sorted.filter(matches) };
+        items = needle ? filter.rows : sorted;
+      }
+      const start = Math.max(0, offset), end = start + Math.min(1000, Math.max(1, maxResults));
+      const found = structuredClone(items.slice(start, end));
+      // Cache ordering, never host liveness or file availability.
+      let base;
+      const resolveBase = () => base ??= realpath(directory);
       return Promise.all(found.map(async record => {
         const { fileError: previousError, ...metadata } = record;
         let fileExists = false, fileError;
         if (record.status === 'complete') {
           try {
-            await retainedFile(record);
+            await retainedFile(record, resolveBase);
             if (record.sha256) fileExists = true;
             else fileError = previousError ?? fileFailure({ code: 'INVALID_FILE' });
           }
@@ -131,16 +154,28 @@ export function createSidebarDownloads(getDataDir) {
         return { ...visible(metadata), fileExists, ...(fileError ? { fileError } : {}) };
       }));
     },
+    async countRemovable(since) {
+      if (!Number.isFinite(since) || since < 0) throw new Error('Invalid download history time range');
+      await tail; await ready();
+      let count = 0;
+      for (const record of records.values()) if (removable(record, since)) count++;
+      return count;
+    },
     remove(id, since = 0) {
+      if (id !== undefined && (typeof id !== 'string' || !id)) throw new Error('Invalid download ID');
       if (!Number.isFinite(since) || since < 0) throw new Error('Invalid download history time range');
       const work = tail.then(async () => {
         await ready();
-        if (id && records.has(id) && active(visible(records.get(id)))) throw new Error('Cancel the active download before removing its history');
-        const next = new Map(records);
-        for (const [key, record] of records) if (id ? key === id : record.startedAtMs >= since && !active(visible(record))) {
-          next.set(key, { ...record, removed: true }); live.delete(key);
+        const target = id === undefined ? null : records.get(id);
+        if (target && active(visible(target))) throw new Error('Cancel the active download before removing its history');
+        const remove = id === undefined ? [...records.values()].filter(record => removable(record, since))
+          : target && !target.removed ? [target] : [];
+        if (remove.length) {
+          const next = new Map(records);
+          for (const record of remove) next.set(record.id, { ...record, removed: true });
+          await persist(next);
+          for (const record of remove) live.delete(record.id);
         }
-        await persist(next);
         return { ok: true };
       });
       tail = work.catch(() => {}); return work;

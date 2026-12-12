@@ -2,12 +2,14 @@
 
 <h1 align="center">DSH Workflow</h1>
 
+> **本地开发版支持 DSH 0.3.0 Alpha 1。** 先启用 DSH 工作流，再启用本插件添加预算和进度。执行、子任务及中断恢复取决于原生服务。旧版独立引擎的日志续跑功能不适用于此构建。下方发布链接和版本要求对应此前的公开版本。
+
 <p align="center"><strong>把多步任务写成脚本，交给多个子代理并行去做，中断了还能接着跑。</strong><br>DeepSeek Harness 插件</p>
 
 <p align="center"><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
 
 <p align="center">
-  <a href="https://github.com/gulagala001/dsh-workflow/releases/tag/v0.1.13-dsh.0.2.2-rc.3"><img alt="DSH Workflow 0.1.13" src="https://img.shields.io/badge/release-0.1.13-0969da?style=flat-square"></a>
+  <a href="https://github.com/gulagala001/dsh-workflow/releases/tag/v0.1.15-dsh.0.2.2-rc.3"><img alt="DSH Workflow 0.1.15" src="https://img.shields.io/badge/release-0.1.15-0969da?style=flat-square"></a>
   <a href="https://github.com/gulagala001/dsh-workflow/releases"><img alt="GitHub 下载量" src="https://img.shields.io/github/downloads/gulagala001/dsh-workflow/total?style=flat-square&amp;label=GitHub%20downloads&amp;color=0969da"></a>
   <a href="#readme-install"><img alt="DSH 0.2.2-rc.3" src="https://img.shields.io/badge/DSH-0.2.2--rc.3-0969da?style=flat-square"></a>
   <a href="https://github.com/gulagala001/dsh-workflow/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/gulagala001/dsh-workflow?style=flat-square&amp;color=0969da"></a>
@@ -26,10 +28,10 @@
 在 DSH 里打开 **插件 → ＋ 添加插件**，粘贴：
 
 ```text
-https://github.com/gulagala001/dsh-workflow/releases/download/v0.1.13-dsh.0.2.2-rc.3/dsh-workflow-plus-0.1.13-dsh.0.2.2-rc.3.tgz
+https://github.com/gulagala001/dsh-workflow/releases/download/v0.1.15-dsh.0.2.2-rc.3/dsh-workflow-plus-0.1.15-dsh.0.2.2-rc.3.tgz
 ```
 
-等手头的任务跑完，按提示启用或重启 DSH，原来的设置和会话都还在。命令行安装、升级和卸载见[安装指南](docs/install.md)，校验文件：[SHA256SUMS](https://github.com/gulagala001/dsh-workflow/releases/download/v0.1.13-dsh.0.2.2-rc.3/SHA256SUMS)。
+等手头的任务跑完，按提示启用或重启 DSH，原来的设置和会话都还在。命令行安装、升级和卸载见[安装指南](docs/install.md)，校验文件：[SHA256SUMS](https://github.com/gulagala001/dsh-workflow/releases/download/v0.1.15-dsh.0.2.2-rc.3/SHA256SUMS)。
 
 ### 2. 先试一件事
 

@@ -11,7 +11,7 @@ const NativeMenu = ({ sessionId, started, locked, ...props }) => <Menu {...props
 // One native picker owns focus and permission confirmation. Contributors only
 // add their own menu groups and can independently mount, unmount or reload.
 export function acquirePermissionMenu(ctx, id, Component) {
-  const root = ctx.root;
+  const root = (ctx[Symbol.for('cordis.root')] ?? ctx.root);
   let entry = roots.get(root);
   if (entry?.retryRetirement) return entry.retryRetirement().then(() => {
     ctx.fiber?.assertActive();

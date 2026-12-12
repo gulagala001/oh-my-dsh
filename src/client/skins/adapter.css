@@ -28,7 +28,11 @@ html.omd[data-omd-skin] :where(button,input,select,textarea):focus-visible { out
 html.omd[data-omd-skin] :where(.tx-button.tx-primary,.cx-btn.primary,.uV2eYG_primary) { background: var(--omd-button-bg, var(--omd-accent)); color: var(--omd-button-fg, var(--omd-on-accent)); }
 html.omd[data-omd-skin][data-omd-reduce-effects] :is([data-composer-card],.hHd-Xa_root,.wSkVaW_header:not(:where(.wSkVaW_headerBlank)),.tx-workbench,.cx-integrated,.VOzbGW_panel,[role=dialog],dialog,[role=menu]) { background: var(--omd-surface-solid) !important; }
 html.omd[data-omd-skin][data-omd-reduce-effects] *, html.omd[data-omd-skin][data-omd-reduce-effects] *::before, html.omd[data-omd-skin][data-omd-reduce-effects] *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; animation: none !important; transition: none !important; }
-html.omd[data-omd-skin] :where(button,input,select,textarea) { transition-duration: var(--omd-duration); }
+/* Geometry must transfer atomically when a new owner changes the toolbar gap. */
+html.omd[data-omd-skin] :where(button,input,select,textarea) {
+  transition-property: background-color, border-color, box-shadow, color, outline-color, opacity, transform;
+  transition-duration: var(--omd-duration);
+}
 @media (prefers-reduced-motion: reduce) {
   html.omd[data-omd-skin] *, html.omd[data-omd-skin] *::before, html.omd[data-omd-skin] *::after { animation: none !important; transition: none !important; }
 }

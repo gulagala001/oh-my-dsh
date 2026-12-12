@@ -58,4 +58,4 @@ export async function writeAtomic(path, text, beforeCommit, createOnly = false) 
 /** Home-relative display form of a path. */
 export const tilde = path => path && inside(homedir(), path) && path !== homedir() ? '~/' + relative(homedir(), path) : path;
 export const errorText = error => error instanceof Error ? error.message : String(error);
-export const trimTo = (text, max) => text.length > max ? text.slice(0, max) + '…' : text;
+export const trimTo = (text, max) => text.length > max ? text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') + '…' : text;

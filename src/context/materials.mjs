@@ -15,14 +15,18 @@ export function attachmentsOf(blocks, sessionId, seq, path = [], result = []) {
 }
 export function combineAssets(...lists) {
   const found = new Map();
-  for (const asset of lists.flat()) {
-    const old = found.get(asset.id), sources = [...(old?.sources || []), ...(asset.sources || [])];
-    found.set(asset.id, { ...structuredClone(asset), sources: [...new Map(sources.map(s => [JSON.stringify(s), s])).values()] });
+  for (const list of lists) for (const asset of list) {
+    let item = found.get(asset.id);
+    if (!item) found.set(asset.id, item = { sources: new Map() });
+    item.asset = asset;
+    for (const source of asset.sources ?? []) item.sources.set(JSON.stringify(source), source);
   }
-  return [...found.values()];
+  return Array.from(found.values(), ({ asset, sources }) => structuredClone({ ...asset, sources: [...sources.values()] }));
 }
 export function combineUsers(...lists) {
-  return [...new Map(lists.flat().map(u => [`${u.sessionId}:${u.seq}`, structuredClone(u)])).values()]
+  const users = new Map();
+  for (const list of lists) for (const user of list) users.set(user.sessionId + ':' + user.seq, user);
+  return Array.from(users.values(), user => structuredClone(user))
     .sort((a, b) => a.sessionId.localeCompare(b.sessionId) || a.seq - b.seq);
 }
 export function userDocument(users) {

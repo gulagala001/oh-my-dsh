@@ -17,11 +17,33 @@
     "scripts/check-docs.mjs": "2592ee148ef6fd0164a0aa2a5be139c490a869b87e2a5d21e34d4defb943588e",
     "scripts/check-public-files.mjs": "a39eef0fb12bce4bdc81b061d8eb15a538a0d373f70f45aba51b414cac7fedca",
     "scripts/prepare-host-sdk.mjs": "e5ffa4c03231aef9178f98232d69b6c909cab1dbf6ae4f9c1cdf4e6ca0fc6b1d",
-    "src/component-lease.mjs": "1ccf50c63f18923300efab6c9d795ef2d306f8373aa6d34efaa5f2f2c1c1c756",
-    "src/engine.mjs": "08301ed158f41d105f281853432b384848cfa7cc2f6193e9b483f305e1d4f211",
-    "src/index.mjs": "c3fd20439f414a0ed3c5fa7cc8428ff2dafb8e227994a2c6a7ffc8f8642c5b0f",
-    "src/recovery.mjs": "0b8f8c7006634b769a61650bc428c2a538df5ee2dbe315603cbe08e39ee94049",
+    "src/component-lease.mjs": "820b4508c8e0768c12d40a3eb6d19502a6aa0c8de28daf58c68ebfabff1f99a7",
+    "src/engine.mjs": "2b35e1582e3414ca85feefb33bb876054a90e3d6a64e631de1985f1e1762b173",
+    "src/index.mjs": "c106c86611047540f9bab280b5bf3b5258e7a78fa009552219151fc977cacb22",
+    "src/recovery.mjs": "9c45df801eb4910f829cb4fc67f6b0ff36b5ce7f4b413e13bf800b4e8354f18b",
     "src/replay.mjs": "8c0eb2f4d6e87c9c5626e0cf7914f431063905d4e0a2b3b1fad07587ea49ef6e",
     "src/shared.mjs": "d81a9c6f081aedb629917144bc66299b2332c48275e5b7da17cbe769e65a4840"
-  }
+  },
+  "adaptations": [
+    {
+      "file": "src/recovery.mjs",
+      "baseSha256": "0b8f8c7006634b769a61650bc428c2a538df5ee2dbe315603cbe08e39ee94049",
+      "reason": "Decode fragmented SSE lines in one pass and preserve valid event boundaries."
+    },
+    {
+      "file": "src/engine.mjs",
+      "baseSha256": "08301ed158f41d105f281853432b384848cfa7cc2f6193e9b483f305e1d4f211",
+      "reason": "Index confirmed response prefixes by incremental digest, preserving metadata and block boundaries. Bypass unfamiliar shapes and retry only explicit storage rejections."
+    },
+    {
+      "file": "src/component-lease.mjs",
+      "baseSha256": "1ccf50c63f18923300efab6c9d795ef2d306f8373aa6d34efaa5f2f2c1c1c756",
+      "reason": "Ignore retired owners and stale releases before changing the shared runtime revision."
+    },
+    {
+      "file": "src/index.mjs",
+      "baseSha256": "c3fd20439f414a0ed3c5fa7cc8428ff2dafb8e227994a2c6a7ffc8f8642c5b0f",
+      "reason": "Select the updated response history engine when multiple plugin revisions coexist."
+    }
+  ]
 }

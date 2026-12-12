@@ -122,7 +122,16 @@ test('Team availability follows existing DSH tools and does not activate or repl
   assert.equal(remembered.savedSubmode, 'team'); assert.equal(remembered.submode, 'free');
 });
 
-test('Workflow resume availability gates only the Workflow strategy, including a running turn', async () => {
+test('native Workflow can run new scripts without advertising journal recovery', async () => {
+  const f = fixture();
+  f.agent.ctx.get('tools').schemas = () => [{ name: 'workflow', parameters: { properties: { script: {}, meta: {} } } }];
+  const view = await f.select('ultra', 'workflow');
+  assert.equal(view.mode, 'ultra');
+  assert.equal(view.workflowAvailable, true);
+  assert.equal(view.workflowResumeReady, false);
+});
+
+test('Workflow capability gates only the Workflow strategy, including a running turn', async () => {
   const f = fixture(undefined, true);
   await f.select('ultra', 'workflow');
   f.agent.status = 'running'; f.turn(1);
@@ -298,6 +307,7 @@ test('periodic human claims survive an uncommitted assembly and retire on the na
 test('a fresh ordinary session explicitly states Ultra is off without enabling continuation', async () => {
   const f = fixture();
   const assembly = await f.control.assemble(f.agent, async () => ({ sections: [] }));
+  assert.ok(Number.isFinite(assembly.sections.find(s => s.name === 'omd:ultra').order));
   assert.match(assembly.sections.find(s => s.name === 'omd:ultra').text, /^## Collaboration mode\nUltra is off/);
   assert.equal(f.control.view(f.session).enabled, false);
 });

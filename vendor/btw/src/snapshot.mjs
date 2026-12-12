@@ -1,5 +1,5 @@
 import { readNativeSession } from './session-read.mjs';
-import { Session } from '@deepseek-ai/dsh-session';
+import { Session } from './session-api.mjs';
 
 export async function readSnapshot(ctx, id, signal) {
   let session = ctx.sessions.get(id);
@@ -7,7 +7,7 @@ export async function readSnapshot(ctx, id, signal) {
     const inspected = await readNativeSession(ctx, id, signal);
     signal.throwIfAborted();
     session = Session.create(id, inspected.events, inspected.meta,
-      inspected.inheritedEventCount, ctx.sessions.messageProjections);
+      inspected.inheritedEventCount, ctx.sessions.messageProjections, ctx.sessionData);
   }
   // No await between these reads: all values describe the same log boundary.
   const header = session.requestHeader();

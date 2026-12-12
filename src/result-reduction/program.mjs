@@ -1,6 +1,10 @@
 import { hash } from './evidence.mjs';
-import { dataView, repeatedLines, protectedTool, textOf } from './reducers.mjs';
+import { risk, shortestView, protectedTool, textOf } from './reducers.mjs';
 import { estimateText } from '../metering/estimate.mjs';
+
+// Both IDs can contain colons. A length-prefixed owner also supports exact bulk release.
+export const sessionPrefix = id => id.length + ':' + id + ':';
+export const eventKey = (session, callId) => sessionPrefix(session.id) + callId;
 
 // Observe native dispatch ownership, never parse or rewrite user programs.
 // A program's canonical value and nested results are never shortened here.
@@ -8,7 +12,7 @@ export class ProgramOutputs {
   constructor() { this.runs = new Map(); }
   observe(exec, result) {
     if (!exec.parent || !exec.agent) return;
-    const key = exec.agent.session.id + ':' + exec.rootCallId;
+    const key = eventKey(exec.agent.session, exec.rootCallId);
     let run = this.runs.get(key);
     if (!run) { run = { blocked: false, calls: [], dispatched: 0 }; this.runs.set(key, run); }
     run.dispatched++;
@@ -31,11 +35,15 @@ export class ProgramOutputs {
     else run.blocked = true;
   }
   take(exec) {
-    const key = exec.agent.session.id + ':' + exec.callId;
+    const key = eventKey(exec.agent.session, exec.callId);
     const run = this.runs.get(key); this.runs.delete(key);
     return run;
   }
-  release(id) { for (const key of this.runs.keys()) if (id === undefined || key.startsWith(id + ':')) this.runs.delete(key); }
+  release(id) {
+    if (id === undefined) return this.runs.clear();
+    const prefix = sessionPrefix(id);
+    for (const key of this.runs.keys()) if (key.startsWith(prefix)) this.runs.delete(key);
+  }
 }
 export function recallDisplay(result, decision, run) {
   if (!run?.recall || run.dispatched !== 1 || result.isError || result.value?.logs?.length
@@ -49,9 +57,8 @@ export function recallDisplay(result, decision, run) {
 export function programView(exec, result, run) {
   if (run?.blocked || result.isError || result.value?.sandbox?.denied) return null;
   const text = textOf(result.content);
-  if (text === null || /\b(?:error|warning|warn|failed|failure|denied|cancelled|canceled|truncated)\b|截断|错误|警告|失败/i.test(text)) return null;
-  const views = [dataView(text), repeatedLines(text)].filter(Boolean);
-  return { view: views.sort((a, b) => a.text.length - b.text.length)[0],
+  if (text === null || risk.test(text)) return null;
+  return { view: shortestView(text),
     // Exact complete output deltas are bound to the actual dispatch identities.
     // Re-running still executes; nothing is assumed from this key alone.
     readKey: JSON.stringify(['program-output', hash(exec.arguments?.code), run?.calls ?? []]) };

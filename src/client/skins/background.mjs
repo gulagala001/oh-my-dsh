@@ -1,3 +1,4 @@
+import { clientId } from '../client-id.mjs';
 import { setHostStyle } from '../../../plugins/glyph-theme/src/shared/host-styles.mjs';
 import { observeSurfaces as observeHostSurfaces } from './surfaces.mjs';
 export const BACKGROUND_DB = 'omd.appearance.background.v1';
@@ -20,7 +21,7 @@ async function prepareImage(file) {
     canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.88));
     if (!blob) throw Error('图片处理失败');
-    return { blob, name: String(file.name || '自定义背景').slice(0, 160), imageId: crypto.randomUUID() };
+    return { blob, name: String(file.name || '自定义背景').slice(0, 160), imageId: clientId() };
   } finally { bitmap.close(); }
 }
 
@@ -29,7 +30,10 @@ async function prepareImage(file) {
 export function createBackgroundRuntime(css, changed, { recovery = false, enabled = true, observeSurfaces = observeHostSurfaces } = {}) {
   let disposed = false, db, opening, objectUrl = '', imageId, sequence = 0, uploadSequence = 0, reduced = false;
   let state = { ...backgroundDefaults, name: '', url: '', loading: false, error: '' };
+  // The editor and its native controls remain available even in layouts
+  // that suspend the wallpaper (for example the animated character field).
   const style = document.createElement('style'); style.dataset.omdBackgroundStyle = '';
+  setHostStyle(style, css); document.head.append(style);
   const layer = document.createElement('div'); layer.dataset.omdBackgroundLayer = ''; layer.setAttribute('aria-hidden', 'true');
   const image = document.createElement('img'); image.alt = ''; image.draggable = false; layer.append(image);
   let channel;
@@ -60,16 +64,16 @@ export function createBackgroundRuntime(css, changed, { recovery = false, enable
     if (disposed || enabled === value) return;
     enabled = value;
     if (enabled) {
-      setHostStyle(style, css); document.head.append(style); document.body.prepend(layer);
+      document.body.prepend(layer);
       stopObserving = follow(); render();
     } else {
-      stopObserving?.(); layer.remove(); style.remove();
+      stopObserving?.(); layer.remove();
       document.documentElement.removeAttribute('data-omd-background');
       document.documentElement.style.removeProperty('--omd-panel-opacity');
     }
   };
   if (enabled) {
-    setHostStyle(style, css); document.head.append(style); document.body.prepend(layer);
+    document.body.prepend(layer);
     stopObserving = follow();
   }
   const open = () => {
@@ -77,12 +81,17 @@ export function createBackgroundRuntime(css, changed, { recovery = false, enable
     if (opening) return opening;
     opening = new Promise((resolve, reject) => {
       const request = indexedDB.open(BACKGROUND_DB, 1);
+      let blocked = false;
       request.onupgradeneeded = () => request.result.createObjectStore('background');
       request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(Error('背景存储被其他窗口占用，请关闭旧窗口后重试'));
+      request.onblocked = () => { blocked = true; reject(Error('背景存储被其他窗口占用，请关闭旧窗口后重试')); };
       request.onsuccess = () => {
-        if (disposed) { request.result.close(); reject(Error('外观已卸载')); return; }
-        db = request.result; db.onversionchange = () => { db.close(); db = undefined; opening = undefined; };
+        if (disposed || blocked) { request.result.close(); reject(Error('外观已卸载')); return; }
+        const connection = db = request.result;
+        connection.onversionchange = () => {
+          connection.close();
+          if (db === connection) db = opening = undefined;
+        };
         resolve(db);
       };
     }).catch(error => { opening = undefined; throw error; });
@@ -106,12 +115,12 @@ export function createBackgroundRuntime(css, changed, { recovery = false, enable
   const adopt = record => {
     if (disposed) return;
     const valid = record.blob instanceof Blob && record.blob.size <= MAX_BACKGROUND_BYTES && ['image/png', 'image/jpeg', 'image/webp'].includes(record.blob.type);
-    if (!valid || imageId !== record.imageId) {
+    if (!valid || !record.imageId || imageId !== record.imageId) {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       objectUrl = valid ? URL.createObjectURL(record.blob) : ''; imageId = valid ? record.imageId : undefined;
       if (objectUrl) image.src = objectUrl; else image.removeAttribute('src');
     }
-    state = { ...normalizeBackground(record), name: valid ? String(record.name || '自定义背景') : '', url: objectUrl, loading: false, error: '' };
+    state = { ...normalizeBackground(record), name: valid ? String(record.name || '自定义背景') : '', url: objectUrl, loading: state.loading, error: '' };
     render(); emit();
   };
   const load = async () => {
@@ -120,9 +129,18 @@ export function createBackgroundRuntime(css, changed, { recovery = false, enable
     catch { if (!disposed && seq === sequence) { state = { ...state, error: '背景存储不可用；主题和配色仍可正常使用。' }; emit(); } }
   };
   const mutate = async change => {
-    ++sequence;
-    try { await transaction(change); channel?.postMessage('changed'); await load(); }
-    catch (error) { throw Error(`背景未保存：${error?.message || '浏览器存储不可用或空间不足'}`); }
+    const seq = ++sequence;
+    let record;
+    try { record = await transaction(change); }
+    catch (error) {
+      if (!disposed && seq === sequence) await load();
+      throw Error(`背景未保存：${error?.message || '浏览器存储不可用或空间不足'}`);
+    }
+    if (disposed) return;
+    // The committed read/write transaction already contains the full blob
+    // and controls. Only the latest request may publish its local result.
+    if (seq === sequence) adopt(record);
+    try { channel?.postMessage('changed'); } catch { /* The local commit succeeded. */ }
   };
   image.onerror = () => {
     if (disposed) return;
@@ -143,8 +161,12 @@ export function createBackgroundRuntime(css, changed, { recovery = false, enable
       } finally { if (!disposed && seq === uploadSequence) { state = { ...state, loading: false }; emit(); } }
     },
     update: patch => mutate(previous => ({ ...previous, ...normalizeBackground({ ...previous, ...patch }) })),
-    async clear() { ++uploadSequence; await mutate(() => undefined); },
-    reduceEffects(value) { reduced = value; render(); },
+    async clear() {
+      ++uploadSequence;
+      if (state.loading) { state = { ...state, loading: false }; emit(); }
+      await mutate(() => undefined);
+    },
+    reduceEffects(value) { if (reduced !== value) { reduced = value; render(); } },
     dispose() {
       setEnabled(false);
       disposed = true; ++sequence; ++uploadSequence; channel?.close(); db?.close();

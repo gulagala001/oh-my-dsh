@@ -1,3 +1,5 @@
+# DSH provides its optional runtime packages. Install only pinned build dependencies.
+autoInstallPeers: false
 allowBuilds:
   "@deepseek-ai/dsh-subprocess-local": true
   "@google/genai": true

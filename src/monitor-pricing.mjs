@@ -11,7 +11,7 @@ const providerAliases = { codex: 'openai', 'openai-codex': 'openai', 'google-gen
   vertex: 'google-vertex', bedrock: 'amazon-bedrock', 'azure-openai': 'azure', 'x-ai': 'xai', grok: 'xai',
   moonshot: 'moonshotai', 'moonshot-ai': 'moonshotai', dashscope: 'alibaba', qwen: 'alibaba',
   zhipu: 'zai', zhipuai: 'zai', 'z-ai': 'zai', 'minimax-cn': 'minimax', 'deepseek-api': 'deepseek' };
-const providerKey = s => providerAliases[s] || s;
+const providerKey = s => Object.hasOwn(providerAliases, s) ? providerAliases[s] : s;
 const normalize = value => String(value || '').trim().toLowerCase().replace(/[–—−_\s]+/g, '-');
 const modelKey = value => normalize(value).replace(/^models\//, '').replace(/(claude-(?:opus|sonnet|haiku)-\d+)\.(\d+)/g, '$1-$2')
   .replace(/claude-(\d+)[.-](\d+)-(opus|sonnet|haiku)/g, 'claude-$3-$1-$2');
@@ -27,13 +27,25 @@ function createPricing(data) {
   // Catalog data is private and replaced as a whole on load/refresh.
   const catalogIdentity = {};
   const routeKey = value => { const key = normalize(value); return Object.hasOwn(data.providers, key) ? key : providerKey(key); };
-  const byModel = new Map(), undated = new Map(), selections = new Map();
-  for (const entry of data.entries) {
-    for (const key of new Set([modelKey(entry.model), modelKey(entry.canonical), modelKey(entry.model.split('/').at(-1)), modelKey(entry.canonical.split('/').at(-1))])) {
-      const list = byModel.get(key) || []; list.push(entry); byModel.set(key, list);
-      const alias = key.replace(/(?:-\d{4}-\d{2}-\d{2}|-\d{8})$/, '');
-      if (alias !== key) { const versions = undated.get(alias) || []; versions.push(entry); undated.set(alias, versions); }
+  const byModel = new Map(), undated = new Map(), selections = new Map(), catalogCache = new Map();
+  let searchIndex = null;
+  const addKey = (key, entry) => {
+    let list = byModel.get(key);
+    if (!list) { list = [entry]; byModel.set(key, list); } else list.push(entry);
+    const alias = key.replace(/(?:-\d{4}-\d{2}-\d{2}|-\d{8})$/, '');
+    if (alias !== key) {
+      let versions = undated.get(alias);
+      if (!versions) { versions = [entry]; undated.set(alias, versions); } else versions.push(entry);
     }
+  };
+  for (const entry of data.entries) {
+    const k1 = modelKey(entry.model), k2 = modelKey(entry.canonical);
+    const s1 = k1.includes('/') ? k1.slice(k1.lastIndexOf('/') + 1) : k1;
+    const s2 = k2.includes('/') ? k2.slice(k2.lastIndexOf('/') + 1) : k2;
+    addKey(k1, entry);
+    if (k2 !== k1) addKey(k2, entry);
+    if (s1 !== k1 && s1 !== k2) addKey(s1, entry);
+    if (s2 !== k1 && s2 !== k2 && s2 !== s1) addKey(s2, entry);
   }
   function candidates(model) {
     const key = modelKey(model), exact = byModel.get(key);
@@ -77,10 +89,13 @@ function createPricing(data) {
     price(call, custom = []) {
       const found = selectEntry(call.provider, call.model), override = custom.find(p => p.provider === call.provider && p.model === call.model);
       if (!found && !override) return null;
-      const entry = found?.entry, base = entry?.cost, usage = call.usage || {};
-      const receipt = usageReceipt(usage);
-      const totalInput = receipt.inputTotalTokens ?? receipt.knownInputTokens ?? 0;
-      const tier = base?.tiers?.findLast(t => totalInput > t.above);
+      const entry = found?.entry, base = entry?.cost;
+      let tier;
+      if (base?.tiers?.length) {
+        const receipt = usageReceipt(call.usage || {});
+        const totalInput = receipt.inputTotalTokens ?? receipt.knownInputTokens ?? 0;
+        tier = base.tiers.findLast(t => totalInput > t.above);
+      }
       // A route's resolved catalog rates depend on its current context tier,
       // not the receipt's token counts. Keep one template per bounded selection.
       // Custom settings stay live, and callers own both the object and array.
@@ -109,12 +124,31 @@ function createPricing(data) {
     },
     catalog({ query = '', provider = '', offset = 0, limit = 30 } = {}) {
       const q = normalize(query), route = routeKey(provider);
-      const rows = data.entries.filter(e => (!route || e.provider === route) && (!q || normalize(`${e.provider} ${e.model} ${e.canonical} ${e.name}`).includes(q)));
-      return { source: data.source, updatedAt: data.fetchedAt, total: rows.length, catalogTotal: data.entries.length,
+      const cacheKey = JSON.stringify([route, q, typeof offset, offset, typeof limit, limit]);
+      const hit = catalogCache.get(cacheKey);
+      if (hit) {
+        catalogCache.delete(cacheKey); catalogCache.set(cacheKey, hit);
+        return { ...hit, providers: { ...hit.providers }, items: hit.items.map(it => ({ ...it, tiers: it.tiers.map(t => ({ ...t })) })) };
+      }
+      if (q && !searchIndex) {
+        searchIndex = data.entries.map(e => normalize(`${e.provider} ${e.model} ${e.canonical} ${e.name}`));
+      }
+      const rows = [];
+      for (let i = 0; i < data.entries.length; i++) {
+        const e = data.entries[i];
+        if (route && e.provider !== route) continue;
+        if (q && !searchIndex[i].includes(q)) continue;
+        rows.push(e);
+      }
+      const res = { source: data.source, updatedAt: data.fetchedAt, total: rows.length, catalogTotal: data.entries.length,
         providerCount: Object.keys(data.providers).length, providers: { ...data.providers }, offset, limit,
         items: rows.slice(offset, offset + limit).map(e => ({ provider: e.provider, model: e.model, name: e.name,
-          providerName: data.providers[e.provider], currency: data.currency, ...Object.fromEntries(Object.entries(fields).map(([key, raw]) => [key, e.cost[raw]])),
+          providerName: data.providers[e.provider], currency: data.currency,
+          inputTokens: e.cost.input, outputTokens: e.cost.output, cacheReadTokens: e.cost.cache_read, cacheWriteTokens: e.cost.cache_write,
           tiers: (e.cost.tiers || []).map(tier => ({ ...tier })) })) };
+      if (catalogCache.size >= 64) catalogCache.delete(catalogCache.keys().next().value);
+      catalogCache.set(cacheKey, res);
+      return { ...res, providers: { ...res.providers }, items: res.items.map(it => ({ ...it, tiers: it.tiers.map(t => ({ ...t })) })) };
     },
   };
 }

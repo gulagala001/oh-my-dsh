@@ -56,7 +56,7 @@ test('legacy reconciliation reuses database rows while reading live cumulative c
   const before = query(undefined, {}, [state]); assert.equal(before.metrics.main.calls, 3);
   let scans = 0;
   const prepare = ledger.db.prepare.bind(ledger.db);
-  ledger.db.prepare = sql => { if (sql.includes('GROUP BY sessionId,kind') && sql.includes('durationMs')) scans++; return prepare(sql); };
+  ledger.db.prepare = sql => { if (sql.endsWith('ORDER BY sessionId,kind') && sql.includes('durationMs')) scans++; return prepare(sql); };
   assert.equal(query(undefined, {}, [state]).metrics.main.calls, 3); assert.equal(scans, 0);
   state.metrics.main.calls = 5; state.metrics.main.inputTokens = 200;
   assert.equal(query(undefined, {}, [state]).metrics.main.calls, 5); assert.equal(scans, 0);
@@ -80,7 +80,7 @@ test('row caches discard oversized results and failures, then allow recovery', t
   ledger.db.prepare = sql => { if (sql.startsWith('SELECT kind key,')) throw Error('isolated usage failure'); return prepare(sql); };
   assert.throws(() => query(undefined, { range: 'all' }, states), /isolated usage failure/);
   assert.equal(ledger.usageCache, null);
-  ledger.db.prepare = sql => { if (sql.includes('GROUP BY sessionId,kind')) throw Error('isolated legacy failure'); return prepare(sql); };
+  ledger.db.prepare = sql => { if (sql.endsWith('ORDER BY sessionId,kind')) throw Error('isolated legacy failure'); return prepare(sql); };
   assert.throws(() => query(undefined, { range: 'all' }, states), /isolated legacy failure/);
   assert.equal(ledger.legacyCache, null);
   ledger.db.prepare = prepare;
@@ -94,7 +94,7 @@ test('covered legacy counters skip full aggregation and newly missing groups are
   const prepare = ledger.db.prepare.bind(ledger.db);
   let sums = 0;
   ledger.db.prepare = sql => {
-    if (sql.includes('GROUP BY sessionId,kind') && sql.includes('durationMs')) sums++;
+    if (sql.endsWith('ORDER BY sessionId,kind') && sql.includes('durationMs')) sums++;
     return prepare(sql);
   };
   assert.equal(query(undefined, {}, [state]).metrics.main.calls, 1);

@@ -2,13 +2,19 @@
 
 [中文](architecture.md) · [Docs](README_EN.md) · [Plugin compatibility](plugin-compatibility_EN.md) · [Upgrade](upgrade_EN.md)
 
+## Native services and enhancements
+
+On DSH `0.3.0-alpha.1`, the host supplies sessions, chat, the default preset, file observation, sandbox, shell, jobs, metering and Workflow execution. OMD adds context management, memory, verification and budgets to selected presets. PTC exposes `run_code` through the native registry. Workflow resumption requires a host tool that advertises it.
+
+DSH handles desktop actions and permissions. The bundled OpenCU adds managed browsing, Chrome and Edge connections, annotations and downloads. Turning off the enhancement leaves native desktop control available. Turning off DSH Computer Use suspends the enhancement and retains the preference.
+
 OMD is a ready-to-use bundle. Workflow, rewind, personalities, extension management, the web workbench and the other parts inside it can also be installed as separate plugins.
 
 ## Each part is also available on its own
 
 | Product | What it does | In OMD | Separate version |
 | --- | --- | --- | --- |
-| [OpenCU](https://github.com/gulagala001/opencu/releases) | Operate browsers and desktop apps, observe, annotate, live view | Built in | 2.2.12 |
+| [OpenCU](https://github.com/gulagala001/opencu/releases) | Browser automation, annotations, previews and downloads | Built in | 2.2.12 |
 | [DSH Workflow](https://github.com/gulagala001/dsh-workflow/releases) · `dsh-workflow-plus` | Workflow scripts, subagents, stage panel, background runs, budgets and resuming | Ultra's Workflow mode and workflow tools | 0.1.9 |
 | [DSH Rewind](https://github.com/gulagala001/dsh-undo-plugin/releases) · `@gulagala001/dsh-undo-plugin` | Rewind messages and files, undo a rewind, refill the input | Built in: message button, double Esc, `/rewind`, `/undo` | 0.1.12 |
 | [DeepSeek Workbench](https://github.com/gulagala001/dsh-deepseek-workbench/releases) · `dsh-deepseek-workbench` | Web chat, web side panel, open platform and history import | Toggle in **Settings → Oh My DSH → Features** | 0.1.7 |

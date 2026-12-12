@@ -11,7 +11,7 @@ const schema = require('@deepseek-ai/schemastery');
 const noop = () => {};
 function store(value) { return { getSnapshot: () => value, set: next => { value = next; }, subscribe: () => noop }; }
 async function loadProduction(file, imports) {
-  const source = await readFile(new URL('../vendor/dsh/ui-conversation/src/client/' + file, import.meta.url), 'utf8');
+  const source = await readFile(new URL('../.cache/dsh-inputs/ui-conversation/src/client/' + file, import.meta.url), 'utf8');
   const { code } = transformSync(source, { loader: file.endsWith('.tsx') ? 'tsx' : 'ts', format: 'cjs', target: 'es2022' });
   const module = { exports: {} };
   runInNewContext(code, { module, exports: module.exports, require: imports, console, setTimeout, clearTimeout,

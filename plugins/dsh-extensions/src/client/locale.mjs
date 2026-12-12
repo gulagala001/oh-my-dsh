@@ -85,6 +85,7 @@ export const zh = {
   'hooks.delete.title': '删除 Hook', 'hooks.delete.desc': '将删除这条“{event}”Hook。', 'hooks.unsupported': 'DSH 不支持此事件，不会运行',
   'hooks.new.title': '添加 Hook', 'hooks.edit.title': '编辑 Hook',
 
+  'error.invalid-response': '扩展服务返回的内容不完整，请刷新后重试。',
   'error.network': '无法连接 DSH：{message}', 'error.service-missing': '扩展管理服务未加载，请重启 DSH 后重试。',
   'error.invalid-skill-name': '名称只能使用小写字母、数字和单个连字符。',
   'error.description-required': '请填写描述。', 'error.skill-exists': '已存在名为 {name} 的 Skill 文件夹。', 'error.project-required': '请先选择一个工作区。',
@@ -192,6 +193,7 @@ export const en = {
   'hooks.delete.title': 'Delete hook', 'hooks.delete.desc': 'Deletes this "{event}" hook.', 'hooks.unsupported': 'DSH does not support this event; it will not run',
   'hooks.new.title': 'Add hook', 'hooks.edit.title': 'Edit hook',
 
+  'error.invalid-response': 'The extensions service returned an incomplete response. Refresh and try again.',
   'error.network': 'Cannot reach DSH: {message}', 'error.service-missing': 'The Extensions service is not loaded. Restart DSH and try again.',
   'error.invalid-skill-name': 'Use lowercase letters, digits and single hyphens only.',
   'error.description-required': 'Enter a description.', 'error.skill-exists': 'A skill folder named {name} already exists.', 'error.project-required': 'Choose a workspace first.',

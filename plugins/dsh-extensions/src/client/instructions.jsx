@@ -14,11 +14,11 @@ export function InstructionsPage() {
 function ScopedInstructionsPage({ scope, scopes }) {
   const t = useT(), opener = useOpeners(), action = useAction();
   const [open, setOpen] = useState(null), [editor, setEditor] = useState(null), [removing, setRemoving] = useState(null);
-  const list = useResource(() => api(query('/instructions', { scope })), [scope]);
+  const list = useResource(query('/instructions', { scope }));
   const files = list.data?.files ?? [];
   const current = open && files.find(file => file.path === open);
   const edit = async file => {
-    const loaded = await action.run(() => api(query('/instructions/file', { scope, path: file.path })));
+    const loaded = await action.run(signal => api(query('/instructions/file', { scope, path: file.path }), undefined, signal));
     if (loaded) setEditor({ scope, path: file.path, name: file.display, exists: loaded.exists, revision: loaded.revision, content: loaded.content });
   };
   const menu = file => [{ id: 'edit', label: file.exists ? t('edit') : t('instructions.create'), disabled: file.tooLarge, run: () => edit(file) },
@@ -60,7 +60,7 @@ function ScopedInstructionsPage({ scope, scopes }) {
 
 function InstructionContent({ scope, path, snapshot }) {
   const t = useT();
-  const file = useResource(() => api(query('/instructions/file', { scope, path })), [scope, path, snapshot]);
+  const file = useResource(query('/instructions/file', { scope, path }), snapshot);
   if (file.error) return <Status error={file.error}/>;
   return <section className="dshx-section"><h3 className="dshx-group-title">{t('content')}</h3><pre className="dshx-code">{file.data ? file.data.content || ' ' : t('loading')}</pre></section>;
 }

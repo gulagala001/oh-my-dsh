@@ -62,23 +62,49 @@ export class FirstOutputTimeout extends Error {
   constructor(ms) { super(`Responses continuation produced no output within ${ms}ms`); this.name = 'FirstOutputTimeout'; }
 }
 
-// Both the first-output gate and the response observer consume complete SSE
-// events, including multi-line data and the final unterminated event at EOF.
+export function isEventStream(headers) {
+  return headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() === 'text/event-stream';
+}
+
+// Both consumers recognize multi-line data and the final unterminated event.
 export function sseEvents() {
-  let buffer = '', data = [];
+  let fragment = '', data = '', hasData = false, skipLF = false;
+  const breaks = /\r\n?|\n/g;
+  function line(value, events) {
+    if (value === 'data' || value.startsWith('data:')) {
+      if (hasData) data += '\n';
+      data += value.slice(value[5] === ' ' ? 6 : 5);
+      hasData = true;
+    } else if (!value && hasData) {
+      const payload = data;
+      data = ''; hasData = false;
+      if (payload.trim() === '[DONE]') { events.push({ type: 'sse.done' }); return; }
+      // Non-event data is still delivered verbatim to the native stream.
+      let event;
+      try { event = JSON.parse(payload); } catch { return; }
+      if (event && typeof event.type === 'string') events.push(event);
+    }
+  }
   return {
-    get size() { return buffer.length + data.reduce((n, value) => n + value.length, 0); },
-    reset() { buffer = ''; data = []; },
+    get size() { return fragment.length + data.length; },
+    reset() { fragment = data = ''; hasData = skipLF = false; },
     push(text, final = false) {
-      buffer += text + (final ? '\n\n' : '');
-      const events = []; let end;
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, end).replace(/\r$/, ''); buffer = buffer.slice(end + 1);
-        if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
-        if (!line && data.length) {
-          const value = data.join('\n'); data = [];
-          try { events.push(JSON.parse(value)); } catch { if (value === '[DONE]') events.push({ type: 'sse.done' }); }
-        }
+      const events = [];
+      if (!text && !final) return events;
+      // Scan the new fragment once, including when a CRLF spans two reads.
+      let start = skipLF && text[0] === '\n' ? 1 : 0;
+      skipLF = !final && text.endsWith('\r');
+      breaks.lastIndex = start;
+      for (let match; (match = breaks.exec(text));) {
+        line(fragment + text.slice(start, match.index), events);
+        fragment = '';
+        start = breaks.lastIndex;
+      }
+      if (start < text.length) fragment += text.slice(start);
+      if (final) {
+        if (fragment) line(fragment, events);
+        fragment = '';
+        line('', events);
       }
       return events;
     },
@@ -124,7 +150,7 @@ export async function sendAttempt(baseFetch, request, body, headers, budgetMs, o
     pending.then(result => { if (signal.aborted) result.body?.cancel().catch(() => {}); }, () => {});
     response = await wait(pending);
     request.signal.throwIfAborted();
-    if (budgetMs != null && response.ok && response.body && response.headers.get('content-type')?.includes('text/event-stream')) {
+    if (budgetMs != null && response.ok && response.body && isEventStream(response.headers)) {
       reader = response.body.getReader();
       const chunks = [], decoder = new TextDecoder();
       const events = sseEvents();

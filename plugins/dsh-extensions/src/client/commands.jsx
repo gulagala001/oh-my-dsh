@@ -11,12 +11,12 @@ export function CommandsPage() {
 function ScopedCommandsPage({ scope, scopes }) {
   const t = useT(), opener = useOpeners(), action = useAction();
   const [search, setSearch] = useState(''), [editor, setEditor] = useState(null), [removing, setRemoving] = useState(null);
-  const list = useResource(() => api(query('/commands', { scope })), [scope]);
+  const list = useResource(query('/commands', { scope }));
   const data = list.data;
   const groups = useMemo(() => !data ? [] : [['project', data.project], ['user', data.user], ['builtin', data.builtin]]
     .map(([key, items]) => [key, filter(items, search, ['name', 'description'])]).filter(([, items]) => items.length), [data, search]);
   const edit = async command => {
-    const file = await action.run(() => api(query('/commands/file', { scope, location: command.location, name: command.name })));
+    const file = await action.run(signal => api(query('/commands/file', { scope, location: command.location, name: command.name }), undefined, signal));
     if (file) setEditor({ previous: command.name, revision: file.revision, location: command.location, name: command.name, description: file.description === command.name ? '' : file.description,
       argumentHint: file.argumentHint, body: file.body });
   };

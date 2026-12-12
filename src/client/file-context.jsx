@@ -30,6 +30,33 @@ function useFileActions(props, cwd, historical = false) {
   return { openFile, useSessions };
 }
 
+// Wrap the caller's renderSlot result. The keyed renderer must remain native
+// for adapters that specialize its Markdown leaves (including IUI).
+function FileNode({ owner, options, ...props }) {
+  const parent = useContext(FileContext);
+  const cwd = useDirectory(props, owner.node.anchorSeq);
+  const actions = useFileActions(props, cwd, true);
+  const fileImages = useMemo(() => ({ labels: parent?.labels,
+    resolve: path => fileImageUrl(document.baseURI, resolveFilePath(cwd, path)) }), [parent?.labels, cwd]);
+  const value = useMemo(() => ({ ...parent, cwd, openFile: actions.openFile }), [parent, cwd, actions.openFile]);
+  const resolve = useCallback(path => resolveFilePath(cwd, path), [cwd]);
+  if (!parent) return props.renderSlot('conversation.chat.node', owner, options);
+  return <FileContext.Provider value={value}>
+    <MarkdownDelegateProvider openFile={actions.openFile} openExternalLink={parent.openExternalLink} fileImages={fileImages}>
+      {props.renderSlot('conversation.chat.node', { ...owner, ...actions, cwd,
+        ...(cwd && options?.entryKey === 'assistant-step' ? { resolveFilePath: resolve } : {}) }, options)}
+    </MarkdownDelegateProvider>
+  </FileContext.Provider>;
+}
+
+function useFileSlots({ renderSlot, sessionId, useSessions, useProjection }) {
+  const render = useCallback((name, owner, options) => {
+    if (name !== 'conversation.chat.node' || !owner?.node) return renderSlot(name, owner, options);
+    return <FileNode {...{ owner, options, renderSlot, sessionId, useSessions, useProjection }} openFile={owner.openFile}/>;
+  }, [renderSlot, sessionId, useSessions, useProjection]);
+  return renderSlot && render;
+}
+
 /** Resolve relative paths at their owner; never change the shared Session list. */
 export function applyFileContext(ctx) {
   const inputBindings = new WeakMap();
@@ -37,25 +64,16 @@ export function applyFileContext(ctx) {
     entry => wrap(entry.component)));
   decorate('conversation.view', (_key, entry) => entry.options.id === 'chat', Original => function Chat(props) {
     const cwd = useDirectory(props);
+    const renderSlot = useFileSlots(props);
     const actions = useFileActions(props, cwd);
     const labels = useMemo(() => ({ open: props.t('image.open'), loading: props.t('image.loading'),
       failed: props.t('image.failed'), dialog: props.t('image.dialog'), close: props.t('image.close') }), [props.t]);
     const value = useMemo(() => ({ openExternalLink: props.openExternalLink, labels }), [props.openExternalLink, labels]);
-    return <FileContext.Provider value={value}><Original {...props} {...actions}/></FileContext.Provider>;
+    return <FileContext.Provider value={value}><Original {...props} {...actions} renderSlot={renderSlot}/></FileContext.Provider>;
   });
-  decorate('conversation.chat.node', () => true, Original => function FileNode(props) {
-    const parent = useContext(FileContext);
-    const cwd = useDirectory(props, props.node.anchorSeq);
-    const actions = useFileActions(props, cwd, true);
-    const fileImages = useMemo(() => ({ labels: parent?.labels,
-      resolve: path => fileImageUrl(document.baseURI, resolveFilePath(cwd, path)) }), [parent?.labels, cwd]);
-    const value = useMemo(() => ({ ...parent, cwd, openFile: actions.openFile }), [parent, cwd, actions.openFile]);
-    if (!parent) return <Original {...props}/>;
-    return <FileContext.Provider value={value}>
-      <MarkdownDelegateProvider openFile={actions.openFile} openExternalLink={parent.openExternalLink} fileImages={fileImages}>
-        <Original {...props} {...actions} cwd={cwd}/>
-      </MarkdownDelegateProvider>
-    </FileContext.Provider>;
+  decorate('conversation.chat.flow', () => true, Original => function Flow(props) {
+    const renderSlot = useFileSlots(props);
+    return <Original {...props} renderSlot={renderSlot}/>;
   });
   // Native @file nodes have their own injected opener. Keep it under the
   // enclosing message's directory, including old messages after a later cd.

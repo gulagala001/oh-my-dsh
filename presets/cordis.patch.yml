@@ -19,16 +19,12 @@
               maxBytes: 65536
 
           - id: tool-bash
-            name: 'oh-my-dsh/host/tool-bash'
+            name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'
-            config:
-              promoteOnTimeout: false
 
           - id: tool-pwsh
-            name: 'oh-my-dsh/host/tool-pwsh'
+            name: '@deepseek-ai/dsh-tool-pwsh'
             disabled: !!js process.platform !== 'win32'
-            config:
-              promoteOnTimeout: false
 
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
@@ -42,7 +38,7 @@
             name: 'oh-my-dsh/codegraph'
 
           - id: tool-jobs
-            name: 'oh-my-dsh/host/tool-jobs'
+            name: '@deepseek-ai/dsh-tool-jobs'
 
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
@@ -98,7 +94,8 @@
                 config:
                   provider: spawn
                   toolName: subagent
-                  modelSelectionSettings: true
+                  modelSelection: true
+                  modelDiscovery: true
 
               - id: tool-subagent-fork
                 name: '@deepseek-ai/dsh-tool-subagent'
@@ -106,19 +103,17 @@
                   provider: fork
                   toolName: subagent_fork
 
-              - id: workflow-ptc-original
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                disabled: true
               - id: workflow-ptc
-                name: 'oh-my-dsh/host/workflow-ptc'
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                disabled: !!js "typeof ctx.get('tools')?.setRoot !== 'function'"
                 config:
-                  provider: omd-workflow
-
-              - id: tool-workflow-original
-                name: '@deepseek-ai/dsh-tool-workflow'
-                disabled: true
+                  provider: spawn
               - id: tool-workflow
-                name: 'oh-my-dsh/host/tool-workflow'
+                name: '@deepseek-ai/dsh-tool-workflow'
+                disabled: !!js "typeof ctx.get('tools')?.setRoot !== 'function'"
+              - id: omd-workflow-selection
+                name: 'oh-my-dsh/workflow-selection'
+                disabled: !!js "typeof ctx.get('tools')?.setRoot === 'function'"
 
               - id: tool-ralph
                 name: '@deepseek-ai/dsh-tool-ralph'
@@ -156,16 +151,12 @@
               maxBytes: 65536
 
           - id: tool-bash
-            name: 'oh-my-dsh/host/tool-bash'
+            name: '@deepseek-ai/dsh-tool-bash'
             disabled: !!js process.platform === 'win32'
-            config:
-              promoteOnTimeout: false
 
           - id: tool-pwsh
-            name: 'oh-my-dsh/host/tool-pwsh'
+            name: '@deepseek-ai/dsh-tool-pwsh'
             disabled: !!js process.platform !== 'win32'
-            config:
-              promoteOnTimeout: false
 
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
@@ -179,7 +170,7 @@
             name: 'oh-my-dsh/codegraph'
 
           - id: tool-jobs
-            name: 'oh-my-dsh/host/tool-jobs'
+            name: '@deepseek-ai/dsh-tool-jobs'
 
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
@@ -235,7 +226,8 @@
                 config:
                   provider: spawn
                   toolName: subagent
-                  modelSelectionSettings: true
+                  modelSelection: true
+                  modelDiscovery: true
 
               - id: tool-subagent-fork
                 name: '@deepseek-ai/dsh-tool-subagent'
@@ -243,19 +235,17 @@
                   provider: fork
                   toolName: subagent_fork
 
-              - id: workflow-ptc-original
-                name: '@deepseek-ai/dsh-workflow-ptc'
-                disabled: true
               - id: workflow-ptc
-                name: 'oh-my-dsh/host/workflow-ptc'
+                name: '@deepseek-ai/dsh-workflow-ptc'
+                disabled: !!js "typeof ctx.get('tools')?.setRoot !== 'function'"
                 config:
-                  provider: omd-workflow
-
-              - id: tool-workflow-original
-                name: '@deepseek-ai/dsh-tool-workflow'
-                disabled: true
+                  provider: spawn
               - id: tool-workflow
-                name: 'oh-my-dsh/host/tool-workflow'
+                name: '@deepseek-ai/dsh-tool-workflow'
+                disabled: !!js "typeof ctx.get('tools')?.setRoot !== 'function'"
+              - id: omd-workflow-selection
+                name: 'oh-my-dsh/workflow-selection'
+                disabled: !!js "typeof ctx.get('tools')?.setRoot === 'function'"
 
               - id: tool-ralph
                 name: '@deepseek-ai/dsh-tool-ralph'

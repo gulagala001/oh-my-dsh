@@ -8,7 +8,7 @@ export const MAX_CONTENT_BYTES = 32 * 1024 * 1024;
 
 /** Validate the webpage-to-Host boundary while retaining original message text. */
 export function normalizeImport(input) {
-  if (!input || typeof input !== 'object' || !/^[A-Za-z0-9_-]{8,100}$/.test(input.requestId ?? '')) throw Error('迁移请求编号无效');
+  if (!input || typeof input !== 'object' || typeof input.requestId !== 'string' || !/^[A-Za-z0-9_-]{8,100}$/.test(input.requestId ?? '')) throw Error('迁移请求编号无效');
   const source = input.conversation;
   if (!source || typeof source !== 'object') throw Error('没有可迁移的网页会话');
   let url;
@@ -16,9 +16,13 @@ export function normalizeImport(input) {
   if (url.origin !== 'https://chat.deepseek.com' || url.username || url.password) throw Error('只能迁移 DeepSeek 官网聊天');
   if (!Array.isArray(source.messages) || !source.messages.length || source.messages.length > 10000) throw Error('网页会话没有消息，或消息数量超过限制');
   let bytes = 0;
+  const charge = size => {
+    bytes += size;
+    if (bytes > MAX_CONTENT_BYTES) throw Error('网页会话及附件超过 32 MiB 迁移上限');
+  };
   const messages = source.messages.map((message, index) => {
     if (!message || !['user', 'assistant'].includes(message.role) || typeof message.text !== 'string') throw Error(`第 ${index + 1} 条消息的角色或正文无效`);
-    bytes += Buffer.byteLength(message.text);
+    charge(Buffer.byteLength(message.text));
     const attachments = message.attachments ?? [];
     if (!Array.isArray(attachments) || attachments.length > 64) throw Error('附件数量无效');
     const accepted = attachments.map(file => {
@@ -38,7 +42,7 @@ export function normalizeImport(input) {
         if (typeof file.data !== 'string' || file.data.length > Math.ceil(MAX_CONTENT_BYTES / 3) * 4) throw Error('附件编码无效或文件过大');
         const decoded = Buffer.from(file.data, 'base64');
         if (decoded.toString('base64') !== file.data) throw Error('附件编码无效');
-        bytes += decoded.length; result.data = file.data;
+        charge(decoded.length); result.data = file.data;
       }
       return result;
     });
@@ -54,10 +58,9 @@ export function normalizeImport(input) {
     }
     return result;
   });
-  if (bytes > MAX_CONTENT_BYTES) throw Error('网页会话及附件超过 32 MiB 迁移上限');
   if (messages[0].role !== 'user') throw Error('网页会话开头缺少用户消息，请加载完整历史后重试');
   if (source.title !== undefined && typeof source.title !== 'string') throw Error('会话标题无效');
-  const title = (source.title || messages[0].text || 'DeepSeek 网页聊天').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 120) || 'DeepSeek 网页聊天';
+  const title = (source.title || messages[0].text || 'DeepSeek 网页聊天').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 120).replace(/[\uD800-\uDBFF]$/, '').trimEnd() || 'DeepSeek 网页聊天';
   const warnings = source.warnings ?? [];
   if (!Array.isArray(warnings) || warnings.length > 64 || warnings.some(row => typeof row !== 'string' || row.length > 1000)) throw Error('迁移状态无效');
   if (input.cwd !== undefined && (typeof input.cwd !== 'string' || !isAbsolute(input.cwd) || input.cwd.includes('\0'))) throw Error('目标目录必须是绝对路径');

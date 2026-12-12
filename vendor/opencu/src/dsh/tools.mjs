@@ -1,4 +1,4 @@
-import { computerDescription, resetDescription } from './computer-docs.mjs';
+import { browserDescription, computerDescription, resetDescription } from './computer-docs.mjs';
 import { modelResult } from './model-output.mjs';
 import { createObservationProjector } from './observation-output.mjs';
 import { controlFailure } from '../protocol.mjs';
@@ -41,17 +41,29 @@ export function renderResult(args, value) {
   return content;
 }
 
-export function installToolDefinitions(ctx, lease, sessionKey) {
+const browserDescriptions = {
+  computer_use: browserDescription,
+  computer_use_reset: 'Reset browser bindings and drain pending input. Tabs remain open. Select targets again.',
+  opencu_targets: 'List browser targets managed by this plugin.',
+  opencu_act: 'Perform a browser action on a verified tab. Use elementId and observationId from the latest observation or coordinates from its screenshot.',
+  opencu_resume: 'Resume one verified tab or a connected browser by browserId. Old targets stay quarantined.',
+  opencu_openTarget: 'Open a tab through a selected browser.',
+};
+
+export function installToolDefinitions(ctx, lease, sessionKey, { browserOnly = false } = {}) {
   const observations = new Map();
   for (const tool of TOOLS) {
+    if (browserOnly && tool.name === 'opencu_permissions') continue;
+    const description = browserOnly ? browserDescriptions[tool.name] ?? tool.description : tool.description;
     const endpoint = tool.name.startsWith('opencu_') ? tool.name.slice('opencu_'.length) : tool.name;
     ctx.effect(() => ctx.tools.register({
-      name: tool.name, description: tool.description, parameters: tool.inputSchema,
+      name: tool.name, description, parameters: tool.inputSchema,
       output: { schema: { type: 'object', additionalProperties: true }, render: renderResult },
       async execute(args = {}, exec) {
         if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('OpenCU arguments must be an object');
         for (const key of tool.inputSchema.required || []) if (args[key] === undefined) throw new Error(`${key} is required`);
         const id = exec.agent?.session?.id ?? sessionKey;
+        if (browserOnly) args = { ...args, browserOnly: true };
         const optimization = ctx.get?.('omd')?.optimization;
         const fullBaseline = optimization && exec.agent && !optimization.computerBaseline(exec.agent.session);
         let projector = observations.get(id);

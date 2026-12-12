@@ -2,6 +2,8 @@
 
 [中文](install.md) · [Home](../README_EN.md) · [Upgrade](upgrade_EN.md) · [Getting started](getting-started_EN.md)
 
+> **Local build** Use DSH 0.3.0 Alpha 1 with its supported Node.js and select the local `oh-my-dsh-*.omd.*.tgz`. Standalone plugins are optional. The downloads below refer to the earlier public release.
+
 **Requires:** DSH and Node.js **24.9.0+**. DSH 0.2.2 builds rc.3, rc.4 and rc.5 use the same package. OpenCU is built into OMD, so do not install it separately. If you do not have DSH yet, install [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) first.
 
 Pick one of the two methods below. If you already use OMD, back up your data first as described in [upgrade](upgrade_EN.md).
@@ -45,17 +47,19 @@ Afterwards, fully restart DSH, confirm OMD is enabled, new sessions can pick Oh 
 
 ## Using the computer and browser
 
+Enable DSH **Computer Use** under **Plugins → More**, then turn on the browser enhancement in **Settings → Oh My DSH → Features**. Turning off the enhancement leaves native desktop control available. Turning off DSH Computer Use suspends the enhancement and retains the preference.
+
 | Feature | Also needs |
 | --- | --- |
 | Conversations, appearance, tasks, context and memory | Just OMD and a configured model |
 | Let the AI open pages, fill forms and capture screenshots | Use the session sidebar in the desktop app or start a managed browser. OMD provisions Chromium when needed. |
 | Operating web pages through the Chrome or Edge extension | Install the extension and allow the connection from **Settings → Computer & Browser** |
-| Web page annotations, document and image previews, native floating monitor | Open **Settings → Computer and browsers** in the Windows or macOS desktop app to check the available features |
+| Web page annotations, document and image previews | Open **Settings → Computer and browsers** in the Windows or macOS desktop app to check the available features |
 | DeepSeek Workbench persistent sign-in and downloads | Open **DeepSeek Web Chat** in the desktop app and sign in to its dedicated browser. Choose **Save** after downloading a file. |
 
 Install OMD in the standard DSH desktop app. The host-adapters.zip from older releases contains desktop source adaptation materials. For browser options and system permissions, see [computer and browsers](computer-use.md) (Chinese).
 
-By default OMD lets the AI read and write files and run commands without asking each time; permissions you set in your profile take precedence. Model calls and background work are billed by your provider.
+DSH controls file access, command approvals and sandbox settings. Model calls and background work are billed by your provider.
 
 <a id="cli"></a>
 

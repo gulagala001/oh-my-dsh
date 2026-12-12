@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { realpath } from 'node:fs/promises';
 import { posix } from 'node:path';
-import { computerDocumentation } from './computer-docs.mjs';
+import { computerDocumentation as documentationFor } from './computer-docs.mjs';
 import { modelResult } from './model-output.mjs';
 import { createObservationProjector } from './observation-output.mjs';
 import { createPlaywrightAPI } from './browser-api.mjs';
@@ -99,6 +99,8 @@ export function createComputerRepl(request, report = () => {}) {
     result.finally(() => { pending.delete(result); run.pending.delete(result); }).catch(() => {});
     return result;
   }
+  let browserOnly = false;
+  const computerDocumentation = topic => documentationFor(topic, browserOnly);
   function progress() { report({ completedActions:[...current.completedActions], actionCount:current.actionCount, outputs: [...outputs], images: [...images], deliveries: [...deliveries], documentation: [...documentationInCell].map(computerDocumentation) }); }
   function emit(value) { activeExecution(); outputs.push(replOutput(value)); progress(); }
   function documentation(topic, force = false) {
@@ -559,6 +561,10 @@ export function createComputerRepl(request, report = () => {}) {
       documentation: (topic = 'core') => documentation(topic, true),
       rewriteDocumentation: () => { observations.reset(); const topics = [...documentationLoaded]; for (const topic of topics.length ? topics : ['core']) documentation(topic, true); },
     };
+    if (browserOnly) {
+      delete repl.context.cua.getApp;
+      delete repl.context.cua.listApps;
+    }
     repl.context.nodeRepl = { write: emit, emitImage: async image => {
       activeExecution();
       if (!image?.attachmentId) throw new Error('emitImage expects a screenshot attachment returned by OpenCU');
@@ -609,7 +615,7 @@ export function createComputerRepl(request, report = () => {}) {
         if (closed) throw new Error('Computer session is disposed');
         if (typeof args.code !== 'string') throw new Error('code is required');
         signal?.throwIfAborted();
-        if (!repl) initialize();
+        if (!repl) { browserOnly = args.browserOnly === true; initialize(); }
         outputs.length = 0; images.length = 0; deliveries.length = 0; returned.clear(); documentationInCell.clear();
         const runGeneration = generation;
         const aborter = new AbortController();

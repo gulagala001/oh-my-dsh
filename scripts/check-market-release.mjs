@@ -1,3 +1,4 @@
+import { buildVersion } from './host-targets.mjs';
 import { readFile, writeFile, mkdir, appendFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +12,10 @@ export function releaseTarget(pkg) {
   const repository = (pkg.repository?.url ?? '').replace(/^git\+/, '').replace(/\.git$/, '').replace(/^https:\/\/github.com\//, '');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[\w.-]+$/.test(pkg.name)
     || !/^[\w.+-]+$/.test(pkg.version) || typeof pkg.engines?.dsh !== 'string') throw Error('Invalid package release identity');
+  const hostVersion = buildVersion(pkg);
+  if (!hostVersion) throw Error('Invalid or conflicting release SDK');
   const tag = 'v' + pkg.version, filename = `${pkg.name}-${pkg.version}.tgz`;
-  return { repository, version: pkg.version, hostVersion: pkg.devDependencies?.['@deepseek-ai/dsh'] ?? pkg.engines.dsh, tag, filename,
+  return { repository, version: pkg.version, hostVersion, tag, filename,
     url: `https://github.com/${repository}/releases/download/${tag}/${filename}`,
     entryPath: `data/plugins/${repository.replace('/', '__')}.yml` };
 }

@@ -1,4 +1,4 @@
-import { preparationEvents } from './input-budget.mjs';
+import { preparationPlan } from './input-budget.mjs';
 import { randomUUID } from 'node:crypto';
 import { isAgentLoopRequest } from '@deepseek-ai/dsh-llm';
 import { assertCachedRequestPrefix } from './request-prefix.mjs';
@@ -88,7 +88,7 @@ export class AdaptiveCompaction {
     if (!force && Date.now() - (status.lastAt || 0) < cfg.coordinatorMinGapMs) {
       wait('等待后台检查间隔'); this.schedule(agent, cfg.coordinatorMinGapMs - (Date.now() - status.lastAt)); return;
     }
-    const events = preparationEvents(p, agent, s, cfg);
+    const events = preparationPlan(p, agent, s, cfg)?.events ?? null;
     let built, reason;
     for (const snapshot of status.rejectionDetails?.reason === 'tool-call' ? [] : usable) {
       const attempt = this.buildRequest(session, s, cfg, snapshot, events, pressure);

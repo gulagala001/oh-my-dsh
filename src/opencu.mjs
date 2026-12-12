@@ -1,11 +1,13 @@
-/** Preset consumers share the bundled or standalone OpenCU registration. */
+import { scopeOf } from '@deepseek-ai/dsh-scope';
+import { toolSchemas } from './host/tool-view.mjs';
+
+// Presets consume the live registry. A reader must never keep a disabled
+// enhancement alive or bootstrap an independent desktop provider.
 export function acquireComputer() {
   return {
     async installTools(scope) {
-      const { installTools } = await import('#opencu/integration');
-      scope.fiber.assertActive();
-      await installTools(scope, { namespace: 'omd-consumer', configuration: false }).ready;
-      return ['computer_use', 'computer_use_reset'];
+      const visible = new Set(toolSchemas(scope, scopeOf(scope)).map(tool => tool.name));
+      return ['computer_use', 'computer_use_reset'].filter(name => visible.has(name));
     },
   };
 }

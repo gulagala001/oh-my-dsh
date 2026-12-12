@@ -2,6 +2,8 @@
 
 <h1 align="center">Oh My DSH</h1>
 
+> **本地开发版支持 DSH 0.3.0 Alpha 1。** 安装后保留原有默认预设。需要专属功能时新建会话选择 **Oh My DSH** 或 **OMD PTC**。电脑操作请先在 **插件 → 更多** 开启 **自动电脑操作**，再到 **设置 → Oh My DSH → 功能** 开启 **OMD 电脑操作增强**。下方发布链接和版本要求对应此前的公开版本。
+
 <p align="center"><strong>更顺手的 DSH 工作台，更连贯的长任务。</strong><br>DeepSeek Harness 插件</p>
 
 <p align="center"><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
@@ -38,7 +40,7 @@ https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9
 
 等手头的任务跑完，按提示启用或重启 DSH，原来的设置和会话都还在。旧版 DSH、升级和卸载见[安装指南](docs/install.md)，校验文件：[SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/SHA256SUMS)。
 
-> OMD 默认让 AI 直接读写文件、运行命令，不逐条询问。你在 profile 里设过的权限优先生效。
+> 文件、命令和沙箱权限沿用 DSH 当前配置。
 
 ### 2. 先试一件事
 
@@ -89,7 +91,7 @@ https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9
 
 ### 操作浏览器和电脑
 
-内置 OpenCU：AI 可以读网页、填表、点按钮，也能操作桌面应用。默认在后台进行，不抢你的窗口；你可以在页面上圈出位置，告诉它改哪里。DSH 桌面版里还能直接看到内嵌的浏览器画面。
+DSH 负责桌面操作和系统授权。OMD 内置的 OpenCU 提供受控浏览器、Chrome／Edge 连接、批注和下载。单独关闭 OMD 增强，原生操作仍可用。关闭原生功能，浏览器增强随之停用并保留开关状态。
 
 [电脑与浏览器](docs/computer-use.md)
 
@@ -132,7 +134,7 @@ OMD 里的 Workflow、Rewind、Persona、Extensions、DeepSeek Workbench、OpenC
 | 功能 | 需要 |
 | --- | --- |
 | 对话、外观、任务、记忆 | DSH 和一个可用的模型 |
-| 浏览器和电脑操作 | 侧栏内嵌浏览器使用原版 DSH 桌面版，电脑操作按系统提示授权 |
+| 浏览器和电脑操作 | 先开启原生自动电脑操作，再开启 OMD 增强，侧栏取决于桌面版能力 |
 | DeepSeek 网页聊天和历史导入 | DSH 桌面版，并登录 DeepSeek 官网账号 |
 | 回退旧版 OMD | 历史安装包，见[安装指南](docs/install.md) |
 
@@ -150,7 +152,7 @@ OMD 里的 Workflow、Rewind、Persona、Extensions、DeepSeek Workbench、OpenC
 <details>
 <summary>为什么没有内嵌浏览器？</summary>
 
-在 Windows 或 macOS 的原版 DSH 桌面版安装 OMD 后，打开 **设置 → 电脑与浏览器** 查看当前窗口的侧栏、批注、预览和悬浮监看能力。侧栏不可用时，AI 可以操作独立浏览器或已连接的 Chrome／Edge。[电脑与浏览器](docs/computer-use.md)
+先在 **插件 → 更多** 开启 DSH 的 **自动电脑操作**，再到 **设置 → Oh My DSH → 功能** 开启 **OMD 电脑操作增强**。打开 **设置 → 电脑与浏览器** 查看侧栏和预览支持情况。侧栏不可用时可使用独立浏览器或已连接的 Chrome／Edge。[电脑与浏览器](docs/computer-use.md)
 
 </details>
 

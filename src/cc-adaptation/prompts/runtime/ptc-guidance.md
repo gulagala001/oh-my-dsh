@@ -1,6 +1,4 @@
-## Programmatic execution boundaries
-The runtime-owned schema and SDK define the language, output syntax and available bindings. Emit only what the next decision needs, retaining errors, evidence and continuation references. A program completing does not prove every operation succeeded.
+## Programmatic execution
+Follow the live SDK for language, bindings and output syntax. Await calls, inspect individual outcomes and emit only the evidence, errors and continuation references needed next. Start background work explicitly and keep the job id.
 
-Start long work explicitly in the background when independent work remains; retain its returned job id. Unawaited calls are not background jobs. Nested waits share the outer deadline: budget sequential work and cleanup together. The run_code timeoutMs schema describes adaptive versus explicit deadlines. After a timeout, inspect effects and job state before retrying; never replay a program that may already have written files.
-
-A nested tool's code/script runs in its own language and environment. Computer Use JavaScript and persistent bindings belong inside computer_use, separate from the outer program. Nested tools retain their own permissions.
+Budget nested waits and cleanup within the program deadline. Check `run_code.timeoutMs` for deadline behavior. Inspect effects and job state before retrying a timeout. Never replay uncertain writes. Nested tools keep their own language, environment and permissions. Computer Use JavaScript and persistent bindings belong inside computer_use, separate from the outer program.

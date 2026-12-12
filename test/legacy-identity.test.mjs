@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LEGACY_ID, LEGACY_PACKAGE, OMD_ID, isOmdPreset } from '../src/legacy-identity.mjs';
+import { LEGACY_ID, LEGACY_PACKAGE, OMD_ID, currentSourceName, isOmdPreset } from '../src/legacy-identity.mjs';
 import { sourceName } from '../src/message-source.mjs';
 import { migrateLegacyDataDirectory, migrateLegacyProfilePatches } from '../src/legacy-migration.mjs';
 
@@ -14,6 +14,8 @@ test('earlier session sources and presets read as OMD', () => {
   assert.equal(sourceName({ kind: 'plugin', plugin: `${LEGACY_ID}:shadow` }), `${OMD_ID}:shadow`);
   assert.equal(sourceName({ kind: `plugin:${OMD_ID}:tasks` }), `${OMD_ID}:tasks`);
   assert(isOmdPreset(LEGACY_ID) && isOmdPreset(OMD_ID) && isOmdPreset('omd-ptc') && !isOmdPreset('standard'));
+  assert.equal(Object.is(currentSourceName(Number.NaN), Number.NaN), true);
+  assert.equal(currentSourceName(null), null);
 });
 
 test('data directory moves once and keeps the earlier path resolvable', t => {

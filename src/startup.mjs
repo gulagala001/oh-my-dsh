@@ -1,3 +1,4 @@
+import { ownerRejection } from './owner-request.mjs';
 import { sendJson } from './http.mjs';
 
 // Preserve the first exception, its native paths and causes. Do not include
@@ -20,8 +21,8 @@ export function mountStartup(ctx) {
   let active = true;
   ctx.effect(() => () => { active = false; });
   ctx.inject(['webServer', 'connection'], scope => scope.effect(() => scope.webServer.register({
-    kind: 'exact', path: '/oh-my-dsh/startup', handler(req, res) {
-      const denied = scope.connection.requestRejection(req);
+    kind: 'exact', path: '/oh-my-dsh/startup', handler(req, res, peer) {
+      const denied = ownerRejection(scope.connection, req, peer);
       if (denied !== undefined) { res.writeHead(denied, { 'Cache-Control': 'no-store' }); res.end(); return; }
       if (req.method !== 'GET') { sendJson(res, 405, { error: 'Method not allowed' }); return; }
       sendJson(res, 200, snapshot);

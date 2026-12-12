@@ -13,7 +13,7 @@ async function fixture(t) {
   const root = await mkdtemp(fileURLToPath(new URL('opencu-source-sync-', parent))); t.after(() => rm(root, { recursive: true, force: true }));
   const host = join(root, 'omd'), source = join(root, 'opencu'), bundled = join(host, 'vendor/opencu');
   for (const path of [join(host, 'scripts'), join(source, 'src/dsh'), join(bundled, 'src/dsh'), join(bundled, 'lib')]) await mkdir(path, { recursive: true });
-  await copyFile(new URL('../scripts/sync-opencu.mjs', import.meta.url), join(host, 'scripts/sync-opencu.mjs'));
+  for (const file of ['sync-opencu.mjs', 'npm-pack.mjs', 'vendor-inputs.mjs']) await copyFile(new URL('../scripts/' + file, import.meta.url), join(host, 'scripts', file));
   await writeFile(join(host, 'scripts/build-credits.mjs'), '');
   const pkg = { name: 'opencu', version: 'fixture', opencu: { host: 'fixture-host' } };
   await writeFile(join(source, 'package.json'), JSON.stringify(pkg));

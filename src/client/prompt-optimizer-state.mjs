@@ -1,3 +1,5 @@
+import { clientId } from './client-id.mjs';
+import { api } from './api.mjs';
 export const OPTIMIZER_STORAGE_KEY = 'omd.promptOptimizer.v1';
 export const OPTIMIZER_MODES = [['basic', '轻润色'], ['structured', '结构化'], ['planning', '步骤规划']];
 const REQUIREMENT_LIMIT = 64000;
@@ -39,7 +41,7 @@ export function createOptimizerPreferences(storage, events = globalThis.window) 
       if (!name || name.length > 80) throw Error('请输入 1–80 字符的预设名称');
       if (!requirements.trim()) throw Error('请先填写额外要求，不能保存空预设');
       if (state.requirementPresets.some(p => p.id !== id && p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) throw Error('已有同名预设，请换一个名称');
-      const preset = { id: id || crypto.randomUUID(), name, requirements };
+      const preset = { id: id || clientId(), name, requirements };
       const requirementDrafts = { ...state.requirementDrafts }; delete requirementDrafts[preset.id];
       set({ requirementPresets: id ? state.requirementPresets.map(p => p.id === id ? preset : p) : [...state.requirementPresets, preset],
         requirementPreset: preset.id, requirementDrafts });
@@ -67,7 +69,7 @@ export function draftUnchanged(shell, before) {
     && JSON.stringify(next.attachmentIds) === JSON.stringify(before.attachments)
     && JSON.stringify(next.occurrences) === JSON.stringify(before.occurrences);
 }
-export function encodeDraft(snapshot, nonce = crypto.randomUUID().replaceAll('-', '')) {
+export function encodeDraft(snapshot, nonce = clientId().replaceAll('-', '')) {
   const nodes = [];
   const walk = node => { if (node.type === 'reference-chip') nodes.push(node); for (const child of node.children || []) walk(child); };
   walk(snapshot.document.root);
@@ -95,10 +97,13 @@ export function decodeDraft(text, references) {
   return { draft, document: { root: { type: 'root', version: 1, direction: null, format: '', indent: 0, children } } };
 }
 export async function requestOptimization(sessionId, input, signal) {
-  const response = await fetch('oh-my-dsh/api/prompt-optimizer?session=' + encodeURIComponent(sessionId), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal });
-  const body = await response.json().catch(error => { if (signal?.aborted) throw error; return null; });
-  if (response.status === 404 && (!body?.error || body.error === '接口不存在')) throw Error('提示词优化后端尚未加载，请重启当前 DSH 服务后刷新页面。草稿已保留。');
-  if (!response.ok) throw Error(body?.error || `HTTP ${response.status}`);
+  let body;
+  try { body = await api('/prompt-optimizer?session=' + encodeURIComponent(sessionId), input, signal); }
+  catch (error) {
+    if (error?.statusCode === 404 && ['HTTP 404', '接口不存在'].includes(error.message))
+      throw Error('提示词优化后端尚未加载，请重启当前 DSH 服务后刷新页面。草稿已保留。');
+    throw error;
+  }
   if (typeof body?.text !== 'string' || !body.text.trim()) throw Error('优化结果为空，草稿已保留');
   return body;
 }

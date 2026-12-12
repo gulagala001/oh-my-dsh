@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 const require = createRequire(import.meta.url);
 const { transformSync } = require('esbuild');
 const { Context } = require('@deepseek-ai/cordis');
-const source = await readFile(new URL('../vendor/dsh/ui-conversation/src/client/input/hub.ts', import.meta.url), 'utf8');
+const source = await readFile(new URL('../.cache/dsh-inputs/ui-conversation/src/client/input/hub.ts', import.meta.url), 'utf8');
 const { code } = transformSync(source, { loader: 'ts', format: 'cjs', target: 'es2022' });
 const module = { exports: {} };
 // The editor is synthetic; the production hub and pinned Cordis own every

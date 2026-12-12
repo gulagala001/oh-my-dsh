@@ -15,7 +15,7 @@ export function SkillsPage() {
 function ScopedSkillsPage({ scope, scopes }) {
   const t = useT(), opener = useOpeners(), action = useAction();
   const [search, setSearch] = useState(''), [open, setOpen] = useState(null), [editor, setEditor] = useState(null), [removing, setRemoving] = useState(null);
-  const list = useResource(() => api(query('/skills', { scope })), [scope]);
+  const list = useResource(query('/skills', { scope }));
   const skills = list.data?.skills ?? [];
   const groups = useMemo(() => {
     const visible = filter(skills, search, ['name', 'description']);
@@ -32,7 +32,7 @@ function ScopedSkillsPage({ scope, scopes }) {
     ...folderActions(t, opener, skill.directory, task => action.run(task)),
     skill.editable && { id: 'delete', label: t('delete'), run: () => setRemoving(skill) }];
   const openEditor = async skill => {
-    const file = await action.run(() => api(query('/skills/file', { scope, key: skill.key })));
+    const file = await action.run(signal => api(query('/skills/file', { scope, key: skill.key }), undefined, signal));
     if (file) setEditor({ mode: 'edit', scope, path: skill.path, name: skill.name, revision: file.revision, content: file.content });
   };
   const locations = ['project', 'user'].filter(location => list.data?.roots?.[location]).map(value => ({ value, label: t(`location.${value}`) }));
@@ -85,7 +85,7 @@ function SwitchRow({ label, hint, checked, disabled, onChange }) {
 
 function SkillContent({ scope, skillKey, snapshot }) {
   const t = useT();
-  const file = useResource(() => api(query('/skills/file', { scope, key: skillKey })), [scope, skillKey, snapshot]);
+  const file = useResource(query('/skills/file', { scope, key: skillKey }), snapshot);
   if (file.error) return <Status error={file.error}/>;
   return <section className="dshx-section"><h3 className="dshx-group-title">{t('content')}</h3><pre className="dshx-code">{file.data?.content ?? t('loading')}</pre></section>;
 }

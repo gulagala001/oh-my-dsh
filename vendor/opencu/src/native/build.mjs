@@ -13,20 +13,11 @@ const sources = ['Protocol.swift', 'Responsibility.swift', 'Targets.swift', 'Rea
 const systemHeader = join(sourceDirectory, 'System.h');
 const infoPlist = join(sourceDirectory, 'Info.plist');
 
-export async function buildMacHelper(directory, {helperPath, compile = false} = {}) {
-  const packaged = helperPath ? resolve(helperPath) : desktopResourcePath(new URL(`../../native/bin/darwin-${process.arch}/OpenCU Helper.app/Contents/MacOS/opencu-native`, import.meta.url));
-  if (!compile) {
-    try { await access(packaged, constants.X_OK); return packaged; }
-    catch { throw new NativeBackendError('NATIVE_HELPER_UNAVAILABLE', 'The packaged macOS helper is missing or not executable. Install the matching architecture build; Xcode is not required at runtime.', {path: packaged, arch: process.arch}); }
-  }
-  const paths = sources.map(name => join(sourceDirectory, name));
-  const hash = createHash('sha256').update(process.arch);
-  for (const path of [...paths, systemHeader, infoPlist]) hash.update(await readFile(path));
-  const cache = resolve(directory, 'bin');
-  await mkdir(cache, {recursive: true, mode: 0o700});
-  const executable = join(cache, `opencu-native-${hash.digest('hex').slice(0, 20)}`);
-  try { await access(executable, constants.X_OK); return executable; } catch {}
-  const args = ['swiftc', '-O', '-j', '1', '-whole-module-optimization', '-import-objc-header', systemHeader];
+// Match the packaged helper's deployment target. The SDK's default tracks the
+// build machine and can exclude Quartz APIs still used by this helper.
+const target = (process.arch === 'x64' ? 'x86_64' : process.arch) + '-apple-macosx14.0';
+export async function macSwiftArgs(cache) {
+  const args = ['swiftc', '-target', target];
   // Some CLT upgrades leave two declarations of SwiftBridging. Hide only that duplicate
   // in this compilation's VFS; never mutate the installed toolchain.
   const {stdout} = await exec('/usr/bin/xcrun', ['--find', 'swiftc']);
@@ -41,6 +32,23 @@ export async function buildMacHelper(directory, {helperPath, compile = false} = 
       args.push('-vfsoverlay', overlay, '-Xcc', '-ivfsoverlay', '-Xcc', overlay);
     }
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  return args;
+}
+
+export async function buildMacHelper(directory, {helperPath, compile = false} = {}) {
+  const packaged = helperPath ? resolve(helperPath) : desktopResourcePath(new URL(`../../native/bin/darwin-${process.arch}/OpenCU Helper.app/Contents/MacOS/opencu-native`, import.meta.url));
+  if (!compile) {
+    try { await access(packaged, constants.X_OK); return packaged; }
+    catch { throw new NativeBackendError('NATIVE_HELPER_UNAVAILABLE', 'The packaged macOS helper is missing or not executable. Install the matching architecture build; Xcode is not required at runtime.', {path: packaged, arch: process.arch}); }
+  }
+  const paths = sources.map(name => join(sourceDirectory, name));
+  const hash = createHash('sha256').update(target);
+  for (const path of [...paths, systemHeader, infoPlist]) hash.update(await readFile(path));
+  const cache = resolve(directory, 'bin');
+  await mkdir(cache, {recursive: true, mode: 0o700});
+  const executable = join(cache, `opencu-native-${hash.digest('hex').slice(0, 20)}`);
+  try { await access(executable, constants.X_OK); return executable; } catch {}
+  const args = [...await macSwiftArgs(cache), '-O', '-j', '1', '-whole-module-optimization', '-import-objc-header', systemHeader];
   try {
     await exec('/usr/bin/xcrun', [...args, '-framework', 'AppKit', '-framework', 'ApplicationServices', '-framework', 'Carbon', '-framework', 'WebKit', '-framework', 'ScreenCaptureKit', '-framework', 'CoreMedia', '-framework', 'CoreImage',
       ...paths, '-Xlinker', '-sectcreate', '-Xlinker', '__TEXT', '-Xlinker', '__info_plist', '-Xlinker', infoPlist,

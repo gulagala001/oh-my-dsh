@@ -1,30 +1,40 @@
-import { parseDocument, stringify } from 'yaml';
+import { isMap, parseDocument, stringify } from 'yaml';
 
-const FENCE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+function frontmatter(text) {
+  const opening = /^---[ \t]*\r?\n/.exec(text);
+  if (!opening) return;
+  const rest = text.slice(opening[0].length);
+  const closing = /^---[ \t]*(?:\r?\n|$)/m.exec(rest);
+  if (!closing) return;
+  return { yaml: rest.slice(0, closing.index).replace(/\r?\n$/, ''),
+    body: rest.slice(closing.index + closing[0].length), newline: opening[0].endsWith('\r\n') ? '\r\n' : '\n' };
+}
 
 /** Split Markdown with YAML frontmatter; `data` is null when there is none. */
 export function splitFrontmatter(text) {
-  const match = FENCE.exec(text);
+  const match = frontmatter(text);
   if (!match) return { data: null, yaml: '', body: text };
-  const document = parseDocument(match[1]);
+  const document = parseDocument(match.yaml);
   if (document.errors.length) throw Object.assign(Error(document.errors[0].message), { code: 'invalid-frontmatter' });
   const data = document.toJS() ?? {};
   if (typeof data !== 'object' || Array.isArray(data)) throw Object.assign(Error('Frontmatter must be a mapping'), { code: 'invalid-frontmatter' });
-  return { data, yaml: match[1], body: text.slice(match[0].length) };
+  return { data, yaml: match.yaml, body: match.body };
 }
 
 /** Rewrite top-level keys in place, keeping comments, order and the body; `undefined` removes a key. */
 export function updateFrontmatter(text, changes) {
-  const match = FENCE.exec(text);
-  const document = parseDocument(match ? match[1] : '');
+  const match = frontmatter(text);
+  const document = parseDocument(match ? match.yaml : '');
   if (document.errors.length) throw Object.assign(Error(document.errors[0].message), { code: 'invalid-frontmatter' });
   if (!document.contents) document.contents = document.createNode({});
+  if (!isMap(document.contents)) throw Object.assign(Error('Frontmatter must be a mapping'), { code: 'invalid-frontmatter' });
   for (const [key, value] of Object.entries(changes)) {
     if (value === undefined) document.delete(key); else document.set(key, value);
   }
   const yaml = document.toString().trimEnd();
-  const body = match ? text.slice(match[0].length) : text;
-  return `---\n${yaml}\n---\n${body}`;
+  const body = match ? match.body : text;
+  const newline = match?.newline ?? '\n';
+  return ['---', yaml.replaceAll('\n', newline), '---', body].join(newline);
 }
 
 export function composeFrontmatter(data, body) {

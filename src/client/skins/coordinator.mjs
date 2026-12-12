@@ -5,13 +5,23 @@ const KEY = Symbol.for('omd.omaa.appearance.v1');
 export function appearanceCoordinator(surface = document) {
   // The shared owner arbitrates both renderers, including newer implementations.
   if (surface[KEY]) return surface[KEY];
-  const providers = new Map(), listeners = new Set(), foregroundOwners = new Map();
-  let foreground = { sessionId: null, mode: null }, active, busy = false, pending = false, serial = 0;
+  const providers = new Map(), listeners = new Set(), observers = new Set();
+  const empty = Object.freeze({ sessionId: null, mode: null });
+  let foreground = empty, newest, active, busy = false, pending = false, rosterChanged = false;
   let snapshot = Object.freeze({ foreground, owner: null, key: null, error: null, phase: 'idle', revision: 0 });
-  const publish = error => {
-    snapshot = Object.freeze({ foreground: Object.freeze({ ...foreground }), owner: active?.entry.id ?? null,
-      key: active?.selection.key ?? null, phase: active?.retiring ? 'cleanup-failed' : active ? 'active' : 'idle', error: error?.message ?? null, revision: snapshot.revision + 1 });
-    for (const listener of [...listeners]) listener();
+  const publish = failure => {
+    const owner = active?.entry.id ?? null, key = active?.key ?? null;
+    const phase = active?.retiring ? 'cleanup-failed' : active ? 'active' : 'idle';
+    const error = failure?.message ?? null;
+    // Provider availability also controls settings and branding. Notify those
+    // subscribers once, even if the foreground renderer did not change.
+    if (!rosterChanged && snapshot.foreground === foreground && snapshot.owner === owner
+        && Object.is(snapshot.key, key) && snapshot.phase === phase && snapshot.error === error) return;
+    rosterChanged = false;
+    snapshot = Object.freeze({ foreground, owner, key, phase, error, revision: snapshot.revision + 1 });
+    for (const listener of [...listeners]) {
+      try { listener(); } catch (error) { console.warn('Appearance observer failed', error); }
+    }
   };
   const reconcile = () => {
     if (busy) { pending = true; return; }
@@ -23,10 +33,10 @@ export function appearanceCoordinator(surface = document) {
         for (const entry of [...providers.values()].sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))) {
           try {
             const selection = entry.select(foreground);
-            if (selection) { next = { entry, selection }; break; }
+            if (selection) { next = { entry, selection, key: selection.key }; break; }
           } catch (error) { failure = error; }
         }
-        if (!active?.retiring && active?.entry === next?.entry && active?.selection.key === next?.selection.key) {
+        if (!active?.retiring && active?.entry === next?.entry && Object.is(active?.key, next?.key)) {
           publish(failure); continue;
         }
         if (active) {
@@ -56,8 +66,7 @@ export function appearanceCoordinator(surface = document) {
     } finally { busy = false; }
   };
   const updateForeground = () => {
-    const newest = [...foregroundOwners.values()].sort((a, b) => b.order - a.order)[0];
-    const next = newest?.selection ?? { sessionId: null, mode: null };
+    const next = newest?.selection ?? empty;
     if (next.sessionId === foreground.sessionId && next.mode === foreground.mode) return;
     foreground = next; reconcile();
   };
@@ -70,22 +79,29 @@ export function appearanceCoordinator(surface = document) {
       if (providers.has(id)) throw new Error(`Appearance provider already registered: ${id}`);
       if (typeof id !== 'string' || !id || typeof select !== 'function' || typeof mount !== 'function' || !Number.isFinite(priority)) throw new TypeError('Invalid appearance provider');
       const entry = { id, priority, select, mount };
-      providers.set(id, entry); reconcile();
-      return () => { if (providers.get(id) === entry) providers.delete(id); else if (active?.entry !== entry) return; reconcile(); };
+      providers.set(id, entry); rosterChanged = true; reconcile();
+      return () => {
+        if (providers.get(id) === entry) { providers.delete(id); rosterChanged = true; }
+        else if (active?.entry !== entry) return;
+        reconcile();
+      };
     },
     invalidate() { reconcile(); },
-    observeForeground(owner) {
-      const entry = { order: ++serial, selection: { ...foreground } };
-      const token = Symbol(owner); foregroundOwners.set(token, entry);
-      let disposed = false;
+    observeForeground() {
+      const entry = { selection: foreground };
+      observers.add(entry); newest = entry;
       return {
         set(selection) {
-          if (disposed) return;
+          if (!observers.has(entry)) return;
           if (selection.sessionId !== null && typeof selection.sessionId !== 'string') throw new TypeError('Invalid foreground session identity');
           if (selection.mode !== null && typeof selection.mode !== 'string') throw new TypeError('Invalid foreground mode');
-          entry.selection = { sessionId: selection.sessionId, mode: selection.mode }; updateForeground();
+          entry.selection = Object.freeze({ sessionId: selection.sessionId, mode: selection.mode });
+          if (newest === entry) updateForeground();
         },
-        dispose() { if (!disposed) { disposed = true; foregroundOwners.delete(token); updateForeground(); } },
+        dispose() {
+          if (!observers.delete(entry) || newest !== entry) return;
+          newest = [...observers].at(-1); updateForeground();
+        },
       };
     },
   };

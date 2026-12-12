@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { plainReasoning, replayInput, storedReplayMode } from './replay.mjs';
-import { ContinuationHealth, FirstOutputTimeout, boundedErrorBody, errorDetails, outputEvent, sendAttempt, sseEvents } from './recovery.mjs';
+import { ContinuationHealth, FirstOutputTimeout, boundedErrorBody, errorDetails, isEventStream, outputEvent, sendAttempt, sseEvents } from './recovery.mjs';
 
 const sha = value => createHash('sha256').update(value).digest('hex');
 const canonical = value => JSON.stringify(sort(value));
@@ -9,26 +9,57 @@ function sort(value) {
   if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().map(k => [k, sort(value[k])]));
   return value;
 }
-function normalized(item) {
-  if (!item || typeof item !== 'object') return item;
-  if (item.role) {
-    const { id, status, type, content, ...fields } = item;
-    return { ...fields, ...(type && type !== 'message' ? { type } : {}), content: typeof content === 'string'
-      ? [{ type: 'text', text: content }]
-      : (content ?? []).map(b => ['text', 'input_text', 'output_text'].includes(b.type) ? { type: 'text', text: b.text ?? '' } : b) };
-  }
-  if (item.type === 'reasoning') return { type: item.type, encrypted_content: item.encrypted_content,
-    text: (item.content?.length ? item.content : item.summary ?? []).map(b => b.text ?? '').join('') };
-  if (item.type === 'function_call') {
-    let args = item.arguments; try { args = JSON.parse(args); } catch {}
-    return { type: item.type, call_id: item.call_id, name: item.name,
-      ...(item.namespace === undefined ? {} : { namespace: item.namespace }), arguments: args };
+const isText = block => block.type === 'input_text' || block.type === 'output_text' || block.type === 'text';
+const messageKey = key => ['role', 'content', 'type', 'status', 'id'].includes(key);
+function frame(item) {
+  // Plain text dominates long histories. A tuple keeps this common case
+  // disjoint from structured items, without recursively sorting every key.
+  if (typeof item.role === 'string' && item.role && (item.type == null || item.type === 'message')
+      && Object.keys(item).every(messageKey)) {
+    const value = item.content;
+    if (typeof value === 'string') return JSON.stringify([item.role, value]);
+    if (value.length === 1 && isText(value[0]) && typeof value[0].text === 'string' && Object.keys(value[0]).length === 2)
+      return JSON.stringify([item.role, value[0].text]);
   }
   const { id, status, ...rest } = item;
-  return rest;
+  if (item.role) {
+    if (rest.type === 'message') delete rest.type;
+    rest.content = typeof rest.content === 'string' ? [{ type: 'text', text: rest.content }]
+      : rest.content.map(block => isText(block) ? { ...block, type: 'text' } : block);
+  } else if (item.type === 'function_call' && typeof rest.arguments === 'string') {
+    try { rest.arguments = JSON.parse(rest.arguments); } catch { /* Keep opaque arguments intact. */ }
+  }
+  return canonical(rest);
 }
-const hashes = items => items.map(x => sha(canonical(normalized(x))));
-const isPrefix = (all, prefix) => all.length > prefix.length && prefix.every((h, i) => all[i] === h);
+// One digest per confirmed boundary, independent of the size of its
+// history. JSON escapes embedded newlines, so each item has a unique frame.
+function extend(hash, items, from = 0, to = items.length) {
+  for (let i = from; i < to; i++) hash.update(frame(items[i]) + '\n');
+  return hash;
+}
+function historyPrefix(chains, chainKey, items) {
+  const lengths = new Set();
+  for (const row of chains.values()) {
+    if (row.chainKey === chainKey && row.length < items.length) lengths.add(row.length);
+  }
+  let offset = 0, prior;
+  const hash = createHash('sha256');
+  for (const length of [...lengths].sort((a, b) => a - b)) {
+    extend(hash, items, offset, length);
+    const candidate = chains.get(chainKey + ':' + hash.copy().digest('hex'));
+    if (candidate?.length === length) prior = candidate;
+    offset = length;
+  }
+  return { hash: extend(hash, items, offset), prior };
+}
+const record = value => value && typeof value === 'object' && !Array.isArray(value);
+const blocks = value => Array.isArray(value) && value.every(block => record(block) && typeof block.type === 'string');
+function usable(item) {
+  if (!record(item)) return false;
+  if (item.role) return typeof item.content === 'string' || blocks(item.content);
+  if (item.type === 'reasoning') return (item.content == null || blocks(item.content)) && (item.summary == null || blocks(item.summary));
+  return typeof item.type === 'string';
+}
 const textInput = text => [{ role: 'user', content: [{ type: 'input_text', text }] }];
 function inputKinds(input) {
   const kinds = new Set();
@@ -56,10 +87,11 @@ function rejection(status, error) {
   if (status >= 500 && status < 600) return 'server-error';
   if (![400, 404, 409, 422].includes(status)) return null;
   const e = error?.error ?? error ?? {};
-  const text = [e.code, e.type, e.param, e.message, e.detail, error?.detail].filter(x => typeof x === 'string').join(' ').toLowerCase();
-  if (/(previous_response_id|previous response|response[_ -]?id|store)/.test(text)
+  const text = [e.code, e.type, e.param, e.message, e.detail, error?.detail].filter(x => typeof x === 'string').join(' ').toLowerCase().replace(/[_-]+/g, ' ');
+  const previous = /\b(?:previous response|response ?id)\b/.test(text);
+  if ((previous || /\bstore\b/.test(text))
       && /(unsupported|not supported|unrecognized|unknown parameter|not allowed|not permitted|not implemented|does not support|must be (?:set to )?false|only false)/.test(text)) return 'unsupported';
-  if (/(previous_response_id|previous response|response[_ -]?id)/.test(text)
+  if (previous
       && /(not found|invalid|expired|does not exist|no longer|deleted|missing)/.test(text)) return 'invalid-id';
   return null;
 }
@@ -70,7 +102,8 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
   const stats = { requests: 0, full: 0, continued: 0, fallbacks: 0, probeRequests: 0, storageReads: 0, last: null };
   let closed = false;
   const prune = (map, limit) => {
-    for (const [key, entry] of map) if (entry.expiresAt <= now()) map.delete(key);
+    const time = now();
+    for (const [key, entry] of map) if (entry.expiresAt <= time) map.delete(key);
     while (map.size > limit) map.delete(map.keys().next().value);
   };
   const inspect = () => ({ version: 1, mode: 'passive-no-probes', pid: process.pid, ...stats,
@@ -105,7 +138,7 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
     const headers = new Headers(response.headers); headers.delete('content-length');
     const reader = response.body?.getReader();
     if (!reader) { onPartial('empty-response'); finish(); return response; }
-    const sse = headers.get('content-type')?.includes('text/event-stream');
+    const sse = isEventStream(headers);
     let buffer = '', complete = false, cancelled = false, finished = false, observationEnded = false;
     const partial = reason => { if (!observationEnded) onPartial(reason); observationEnded = true; };
     const partialReason = value => value?.status === 'incomplete' && value.incomplete_details?.reason === 'max_output_tokens'
@@ -125,8 +158,15 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
           if (sse) {
             for (const event of events.push(text, done)) {
               if (outputEvent(event)) onOutput();
-              if (event.type === 'response.completed' && event.response?.status === 'completed') { await commit(event.response); complete = true; }
-              else if (['response.completed', 'response.failed', 'response.incomplete', 'error'].includes(event.type)) partial(event.type === 'response.incomplete' ? partialReason(event.response) : event.type);
+              if (event.type === 'response.completed' && event.response?.status === 'completed') {
+                await commit(event.response);
+                complete = observationEnded = true;
+              } else if (['response.completed', 'response.failed', 'response.incomplete', 'error', 'sse.done'].includes(event.type)) {
+                partial(event.type === 'response.incomplete' ? partialReason(event.response) : event.type);
+              }
+              // A trailer in this very chunk has no more authority than one
+              // arriving in the next chunk. Keep forwarding the original bytes.
+              if (observationEnded) { events.reset(); break; }
             }
           } else buffer += text;
           if (done) {
@@ -135,9 +175,9 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
           }
           if (buffer.length + events.size > 16 * 1024 * 1024) { partial('response-too-large'); buffer = ''; events.reset(); }
           controller.enqueue(value);
-        } catch (error) { if (cancelled) return; if (!complete) onPartial('stream-error'); end(); controller.error(error); }
+        } catch (error) { if (cancelled) return; if (!complete) partial('stream-error'); end(); controller.error(error); }
       },
-      async cancel(reason) { cancelled = true; if (!complete) onPartial(); end(); await reader.cancel(reason); },
+      async cancel(reason) { cancelled = true; if (!complete) partial(); end(); await reader.cancel(reason); },
     });
     return new Response(stream, { status: response.status, statusText: response.statusText, headers });
   }
@@ -155,14 +195,21 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
       const headers = request.headers;
       if (request.method !== 'POST' || privateOnly(headers)) return baseFetch(request);
       let body, originalText;
-      try { originalText = await request.clone().text(); body = JSON.parse(originalText); } catch { return baseFetch(request); }
+      try {
+        // Reuse an ordinary string payload. Reading a stream still requires
+        // a clone since any unsupported input must be forwarded untouched.
+        const text = init && Object.getOwnPropertyDescriptor(init, 'body')?.value;
+        originalText = typeof text === 'string' && text.isWellFormed() ? text : await request.clone().text();
+        body = JSON.parse(originalText);
+      } catch { return baseFetch(request); }
       if (!body || meta.storageForbidden || (body.store === false && meta.piResponsesURL !== url) || body.model !== meta.model || body.previous_response_id || body.conversation || body.background) return baseFetch(request);
       const session = meta.sessionId ?? body.prompt_cache_key;
       if (typeof session !== 'string' || !session.length) return baseFetch(request);
       const originalBody = body;
       body = { ...body };
       if (typeof body.input === 'string') body.input = textInput(body.input);
-      if (!Array.isArray(body.input) || body.input.length > 8192) return baseFetch(request);
+      if (!Array.isArray(body.input) || body.input.length > 8192 || !body.input.every(usable)
+          || body.tools != null && !blocks(body.tools)) return baseFetch(request);
       const scope = sha(canonical({ url, provider: meta.provider, model: body.model, headers: identityHeaders(headers) }));
       const { input: allInput, stream: _stream, store: _store, prompt_cache_key: _key, ...parameters } = body;
       // Gate only the request shape that was explicitly rejected. Text-only
@@ -186,13 +233,9 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
       }
       const vendor = policy(url);
       const chainKey = sha(canonical({ scope, session, parameters }));
-      const inputHashes = hashes(effectiveInput);
       persist();
-      let prior, priorKey;
-      for (const [key, candidate] of chains) {
-        if (candidate.chainKey === chainKey && (!prior || candidate.prefix.length >= prior.prefix.length)
-            && isPrefix(inputHashes, candidate.prefix)) { prior = candidate; priorKey = key; }
-      }
+      const initialMode = replayMode;
+      const { hash, prior } = historyPrefix(chains, chainKey, effectiveInput);
       const lease = prior ? health.enter(route) : null;
       const useId = Boolean(prior && lease);
       const releaseLease = () => health.release(lease);
@@ -201,7 +244,7 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
       // confirmed parent across failed attempts and concurrent continuations.
       // Only a definitive provider rejection invalidates that parent.
       const wire = { ...body, input: effectiveInput, store: true,
-        ...(useId ? { input: effectiveInput.slice(prior.prefix.length), previous_response_id: prior.id } : {}) };
+        ...(useId ? { input: effectiveInput.slice(prior.length), previous_response_id: prior.id } : {}) };
       if (vendor.cmd) delete wire.prompt_cache_key;
       const h = new Headers(headers); h.delete('content-length');
       if (vendor.bailian) h.set('x-dashscope-session-cache', 'enable');
@@ -223,7 +266,7 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
             || output?.status !== 'completed') return;
         if (body.stream === true && useId && !fallback && lease.epoch === route.epoch) health.sample(route, attempt?.firstOutputMs);
         if (!fallback) health.success(lease);
-        if (typeof output.id !== 'string' || !output.id || output.id.length > 262144 || output.store !== true || !Array.isArray(output.output)) {
+        if (typeof output.id !== 'string' || !output.id || output.id.length > 262144 || output.store !== true || !Array.isArray(output.output) || !output.output.every(usable)) {
           // One unstored response cannot establish a chain, but it does not
           // reject storage for later requests or invalidate other chains.
           capability(capabilityKey, meta, 'unconfirmed', 'normal-response-not-stored'); return;
@@ -233,10 +276,11 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
           replayMode = await resolveReplay(capabilityKey, meta, request, { id: output.id, reasoningIds }, baseFetch);
         if (closed || !eligible || staleContinuation() || request.signal.aborted || row.committed) return;
         const replayedOutput = replayMode === 'omit-plain' ? output.output.filter(item => !plainReasoning(item)) : output.output;
-        const prefix = [...hashes(replayInput(allInput, meta.replayHistory, replayMode)), ...hashes(replayedOutput)];
-        const candidateKey = chainKey + ':' + sha(prefix.join(':'));
+        const inputs = initialMode === replayMode ? effectiveInput : replayInput(allInput, meta.replayHistory, replayMode);
+        const start = inputs === effectiveInput ? hash : extend(createHash('sha256'), inputs);
+        const candidateKey = chainKey + ':' + extend(start, replayedOutput).digest('hex');
         chains.delete(candidateKey);
-        chains.set(candidateKey, { chainKey, id: output.id, prefix, expiresAt: now() + vendor.chainTtl });
+        chains.set(candidateKey, { chainKey, id: output.id, length: inputs.length + replayedOutput.length, expiresAt: now() + vendor.chainTtl });
         capability(capabilityKey, meta, useId && !fallback ? 'supported' : 'stored', useId && !fallback ? 'normal-continuation-accepted' : 'normal-response-storage-confirmed');
         row.committed = true; persist();
       };
@@ -267,7 +311,7 @@ export async function createResponsesAuto({ fetchImpl = fetch, now = Date.now,
             && (replaySafe || !['server-error', 'first-output-timeout'].includes(why))) {
             // An upstream failure does not invalidate an immutable parent or
             // establish that storage is unsupported. Temporarily avoid this path.
-            if (!temporary && priorKey) for (const [key, candidate] of chains)
+            if (!temporary && useId) for (const [key, candidate] of chains)
               if (candidate.chainKey === chainKey && candidate.id === prior.id) chains.delete(key);
             cancelAttempt?.(); endAttempt();
             fallback = true; row.fallback = why; row.mode = 'full-fallback'; stats.fallbacks++;

@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { nativePackageModes } from '../scripts/native-package-modes.mjs';
-import { deliveryBaseline, verifyDeliveryArchive } from '../scripts/check-opencu-delivery.mjs';
+import { deliveryBaseline, workingBaseline, verifyDeliveryArchive } from '../scripts/check-opencu-delivery.mjs';
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const entry = 'opencu-client-AAAAAAAA.js';
@@ -69,8 +69,15 @@ test('rebuilt root runtime must equal HEAD even for a whitespace-only change', a
   git(['add', '.']);
   git(['-c', 'user.name=Synthetic test', '-c', 'user.email=synthetic@example.invalid', 'commit', '-qm', 'Synthetic delivery baseline']);
   assert.deepEqual(await deliveryBaseline(path), baseline);
+  const pinned = await workingBaseline(path);
+  assert.deepEqual(pinned, baseline);
   await writeFile(join(path, 'lib/client.js'), Buffer.concat([client, Buffer.from('\n')]));
   await assert.rejects(deliveryBaseline(path), /Rebuilt lib\/client.js differs from HEAD/);
+  assert.equal(pinned.client.equals(client), true);
+  assert.notDeepEqual(await workingBaseline(path), pinned);
+  await writeFile(join(path, 'lib/client.js'), client);
+  await writeFile(join(path, 'vendor/opencu.json'), Buffer.concat([manifest, Buffer.from('\n')]));
+  await assert.rejects(deliveryBaseline(path), /vendor\/opencu.json differs from HEAD/);
 });
 
 test('actual tgz matches every vendor hash with only the classic client excluded', () => {

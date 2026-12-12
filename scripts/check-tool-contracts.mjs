@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { parse } from 'acorn';
-import { assertSupportedJsonSchema } from '@deepseek-ai/dsh-tools';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { todoContract, verificationContract } from '../src/task-contracts.mjs';
+import { toolExamples, printGuide } from './tool-examples.mjs';
+import { assertSupportedJsonSchema, validateJsonSchemaValue } from '@deepseek-ai/dsh-tools';
 import { renderToolsSdk, renderToolsSdkPy } from '@deepseek-ai/dsh-tool-executor-ptc';
 import { installCatalog } from '../src/result-reduction/catalog.mjs';
 import { registerContextViews } from '../src/result-reduction/views.mjs';
@@ -13,9 +17,17 @@ const definitions = [];
 const ctx = { tools: { register: tool => { definitions.push(tool); return () => {}; } }, on() {}, sessionProjections: { register() {} } };
 installCatalog(ctx, {}); registerContextViews(ctx, {}); registerContextRecall(ctx, {}); registerRuntimeStatus(ctx, {}); registerTasks(ctx, {});
 export const ownedToolContracts = definitions;
+const variants = { todo_write: todoContract, verify_link: verificationContract };
+assert.deepEqual(definitions.map(tool => tool.name).sort(), Object.keys(toolExamples).sort(), 'Each owned tool needs checked examples');
 for (const tool of definitions) {
   assert.equal(tool.parameters.type, 'object', `${tool.name}: Native parameter root`);
   assertSupportedJsonSchema(tool.parameters); assertSupportedJsonSchema(tool.output.schema);
+  const examples = toolExamples[tool.name], operations = tool.parameters.properties.op?.enum;
+  if (operations) assert.deepEqual(new Set(examples.map(item => item.op)), new Set(operations), tool.name);
+  for (const example of examples) {
+    const schema = variants[tool.name]?.schemaFor(example) ?? tool.parameters;
+    assert.deepEqual(validateJsonSchemaValue(schema, example), [], tool.name + ' ' + JSON.stringify(example));
+  }
 }
 const schemas = definitions.map(tool => ({ ...tool, output: tool.output.schema }));
 for (const format of ['function-body', 'repl']) {
@@ -50,5 +62,9 @@ async function scan(dir) {
     walk(ast);
   }
 }
-await scan(new URL('../src/', import.meta.url));
-console.log(`Tool contracts: ${definitions.map(t=>t.name).join(', ')}; Native, TypeScript and Python checked.`);
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv[2] === '--guide') {
+  printGuide(definitions, process.argv.slice(3));
+} else {
+  await scan(new URL('../src/', import.meta.url));
+  console.log(`Checked Native, TypeScript and Python contracts for ${definitions.map(t => t.name).join(', ')}.`);
+}

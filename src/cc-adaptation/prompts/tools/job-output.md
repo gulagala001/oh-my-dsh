@@ -1,5 +1,3 @@
-Read a background job by its `job_id`.
-
-Stream jobs return output since the previous read; final-output jobs return their result after settlement. In a direct tool call, inspect the rendered `[status: ...]` line. Reads are non-blocking unless `wait: true`; `timeout_ms` applies to that wait and is capped by configuration.
-
-Use this for job IDs, not durable continuable-agent IDs. Collect relevant job results before your final report, and do not treat partial output as successful completion.
+Read a job by `job_id`. Streams return new output. Final-output jobs return results after settlement. In a direct tool call, inspect the rendered `[status: ...]` line.
+Set `wait: true` to block. The host caps `timeout_ms` for that wait.
+Check completion before reporting success. Agent ids and job ids are distinct.

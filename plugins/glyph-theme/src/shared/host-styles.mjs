@@ -45,19 +45,21 @@ const modules = {
 const aliases = new RegExp('\\.(' + Object.keys(modules).join('|') + ')_([\\w-]+)', 'g');
 const shared = Symbol.for('dsh.appearance.host-styles.v1');
 
+const sources = new Map();
+for (const [alias, [module, anchor]] of Object.entries(modules)) {
+  const entry = { alias, pattern: new RegExp('\\.([\\w-]+)_' + anchor + '(?![\\w-])') };
+  for (const owner of ['@deepseek-ai/dsh-client-ui-', 'oh-my-dsh/']) sources.set(owner + module + '.module.css', entry);
+}
+
 function readPrefixes(doc) {
   const prefixes = new Map();
   for (const sheet of doc.head.querySelectorAll('style[data-plugin-css]')) {
-    const path = sheet.getAttribute('data-plugin-css');
-    for (const [alias, [module, anchor]] of Object.entries(modules)) {
-      const native = '@deepseek-ai/dsh-client-ui-' + module + '.module.css';
-      const bundled = 'oh-my-dsh/' + module + '.module.css';
-      if (path !== native && path !== bundled) continue;
-      const prefix = sheet.textContent.match(new RegExp('\\.([\\w-]+)_' + anchor + '(?![\\w-])'))?.[1];
-      if (!prefix) continue;
-      const names = prefixes.get(alias) ?? new Set();
-      names.add(prefix); prefixes.set(alias, names);
-    }
+    const source = sources.get(sheet.getAttribute('data-plugin-css'));
+    if (!source) continue;
+    const prefix = sheet.textContent.match(source.pattern)?.[1];
+    if (!prefix) continue;
+    const names = prefixes.get(source.alias) ?? new Set();
+    names.add(prefix); prefixes.set(source.alias, names);
   }
   return prefixes;
 }
@@ -75,15 +77,20 @@ function resolve(text, prefixes) {
 // host sheets themselves stay owned by their original plugin.
 export function setHostStyle(sheet, text) {
   const doc = sheet.ownerDocument;
-  if (!doc?.head?.querySelectorAll || !doc.defaultView?.MutationObserver || !text.match(aliases)) {
+  // UserMessageBubble moved out of MessageItem. Its semantic marker also
+  // covers hosts which load primitive CSS outside the plugin stylesheets.
+  text = text.replace(/\.Sixlwa_bubble(?![\w-])/g, ':is([data-message-bubble],.Sixlwa_bubble)');
+  let state = doc?.[shared];
+  if (!doc?.head?.querySelectorAll || !doc.defaultView?.MutationObserver || text.search(aliases) < 0) {
+    if (state?.templates.delete(sheet) && !state.templates.size) state.disconnect?.();
     sheet.textContent = text; return;
   }
-  let state = doc[shared];
   if (!state) {
     state = { prefixes: readPrefixes(doc), templates: new Map() };
-    const nativeSheet = node => node.nodeType === 1 && node.matches('style[data-plugin-css]');
+    const nativeSheet = node => node?.nodeType === 1 && node.matches('style[data-plugin-css]');
     const observer = new doc.defaultView.MutationObserver(records => {
-      const changed = records.some(record => [...record.addedNodes, ...record.removedNodes].some(nativeSheet));
+      const changed = records.some(record => record.type === 'attributes' || nativeSheet(record.target)
+        || nativeSheet(record.target.parentElement) || [...record.addedNodes, ...record.removedNodes].some(nativeSheet));
       if (changed) state.prefixes = readPrefixes(doc);
       for (const [element, template] of state.templates) {
         if (!element.isConnected) { state.templates.delete(element); continue; }
@@ -92,10 +99,11 @@ export function setHostStyle(sheet, text) {
           if (css !== element.textContent) element.textContent = css;
         }
       }
-      if (!state.templates.size) { observer.disconnect(); delete doc[shared]; }
+      if (!state.templates.size) state.disconnect();
     });
+    state.disconnect = () => { observer.disconnect(); if (doc[shared] === state) delete doc[shared]; };
     doc[shared] = state;
-    observer.observe(doc.head, { childList: true });
+    observer.observe(doc.head, { childList: true, subtree: true, characterData: true, attributeFilter: ['data-plugin-css'] });
   }
   state.templates.set(sheet, text);
   sheet.textContent = resolve(text, state.prefixes);

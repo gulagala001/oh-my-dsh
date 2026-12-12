@@ -1,3 +1,4 @@
+import { ownerRejection } from './owner-request.mjs';
 import { readJsonBody, sendJson } from './http.mjs';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -84,6 +85,30 @@ export class RecommendedPluginManager {
     if (plugin.supportedRuntimeTargets && !plugin.supportedRuntimeTargets.includes(`${process.platform}-${process.arch}`))
       return `此插件没有当前平台 ${process.platform}-${process.arch} 的原生运行时。支持：${plugin.supportedRuntimeTargets.join('、')}。已有安装仍可卸载。`;
     return null;
+  }
+  // The client needs only this loader's live contributions. Asking the host
+  // for installation metadata scans the entire dependency graph and every
+  // preset, blocking unrelated RPCs during the initial connection handshake.
+  async features(loader) {
+    const wanted = this.catalog.filter(plugin => plugin.bundled);
+    const project = entries => {
+      const states = new Map();
+      for (const { moduleName, fiberPhase } of entries)
+        states.set(moduleName, !states.has(moduleName) && fiberPhase === 'active');
+      return { plugins: wanted.map(({ id, moduleName }) => ({ id, active: states.get(moduleName) === true })) };
+    };
+    if (typeof loader?.entries === 'function') {
+      try {
+        const names = new Set(wanted.map(row => row.moduleName)), rows = [];
+        for (const { options, fiber } of loader.entries()) {
+          if (options.group || !names.has(options.name)) continue;
+          if (fiber && !Number.isInteger(fiber.state)) throw Error('Unknown loader phase');
+          rows.push({ moduleName: options.name, fiberPhase: fiber?.state === 2 ? 'active' : null });
+        }
+        return project(rows);
+      } catch { /* Older hosts can provide just the management projection. */ }
+    }
+    return project(await this.manager.listPlugins());
   }
   async status() {
     if (this.getHostVersion) await this.refreshHost();
@@ -172,6 +197,7 @@ export class RecommendedPluginManager {
       if (!bundle.removable) throw Error('此插件无法卸载');
       result = await this.manager.removeBundle(plugin.packageName);
     } else {
+      const originalSource = bundle?.source, originalVersion = bundle?.version;
       // An approved catalog entry is a tested version, not permission to follow latest.
       version = plugin.review?.version ?? await this.latest(plugin, this.abort.signal);
       parseVersion(version);
@@ -186,6 +212,8 @@ export class RecommendedPluginManager {
         if (action === 'install' && current?.installed) throw Error('插件已经安装，请使用更新');
         if (current?.readOnlyReason) throw Error('此插件由宿主管理，无法在这里修改');
         if (action === 'update' && !current?.installed) throw Error('插件已被卸载');
+        if (action === 'update' && (current.source !== originalSource || current.version !== originalVersion))
+          throw Error('插件安装版本或来源在准备期间改变，请重新操作以保留当前选择');
         const comparison = action === 'update' && current?.version ? compareVersions(version, current.version) : null;
         // A reviewed fork may retain the upstream base version with an -omd
         // suffix. SemVer ranks that below upstream's stable release, so allow
@@ -203,7 +231,9 @@ export class RecommendedPluginManager {
         bundle = (await this.manager.listBundles()).find(item => item.name === plugin.packageName);
         return installable(bundle);
       };
-      if (!await refreshCandidate()) return;
+      // A pinned review has done no asynchronous work since the initial
+      // listing. Re-read only after a real scheduling boundary.
+      if (!(plugin.review?.version ? installable(bundle) : await refreshCandidate())) return;
       let spec = pluginInstallSpec(plugin, version);
       if (plugin.review?.sha256) {
         spec = await this.preparePackage(spec, plugin.review.sha256, this.packageDirectory, this.abort.signal);
@@ -213,11 +243,10 @@ export class RecommendedPluginManager {
         spec = `${plugin.packageName}@${spec}`;
       }
       const options = { enabled: action === 'install' ? true : bundle.enabled, requestId: this.current.requestId };
-      const preparedVersion = bundle?.version;
       const skipped = { application: 'cancelled', changed: false, stage: 'install', target: spec };
       result = await withPluginPreflight(this.manager, spec, options, async () => {
         if (!await refreshCandidate()) return skipped;
-        if (action === 'update' && (bundle.version !== preparedVersion || bundle.enabled !== options.enabled))
+        if (action === 'update' && bundle.enabled !== options.enabled)
           throw Error('插件安装版本或启用状态在预检期间改变，请重新操作以保留当前选择');
         if (action === 'update' && bundle.updatable && spec === `${plugin.packageName}@${version}`
           && typeof this.manager.updateBundle === 'function') {
@@ -275,7 +304,9 @@ export class RecommendedPluginManager {
   }
   close() {
     this.closed = true; this.abort.abort();
-    if (['install', 'enable', 'update'].includes(this.current?.action) && this.current?.requestId) void this.manager.cancelInstall(this.current.requestId).catch(() => {});
+    const requestId = this.current?.requestId;
+    if (requestId && ['install', 'enable', 'update'].includes(this.current.action))
+      void Promise.resolve().then(() => this.manager.cancelInstall?.(requestId)).catch(() => {});
   }
 }
 
@@ -291,12 +322,17 @@ export function mountRecommendedPlugins(ctx, hub) {
       const timer = setInterval(tick, 60000); timer.unref();
       return () => { clearInterval(timer); service.close(); };
     });
-    scope.effect(() => scope.webServer.register({ kind: 'prefix', path: '/oh-my-dsh/recommended-plugins', async handler(req, res) {
-      const denied = scope.connection.requestRejection(req);
+    scope.effect(() => scope.webServer.register({ kind: 'prefix', path: '/oh-my-dsh/recommended-plugins', async handler(req, res, peer) {
+      const denied = ownerRejection(scope.connection, req, peer);
       if (denied !== undefined) { res.writeHead(denied); res.end(); return; }
       const send = (status, data) => sendJson(res, status, data);
-      if (new URL(req.url, 'http://localhost').pathname !== '/oh-my-dsh/recommended-plugins') { send(404, { error: 'Not found' }); return; }
+      const url = new URL(req.url, 'http://localhost');
+      if (url.pathname !== '/oh-my-dsh/recommended-plugins') { send(404, { error: 'Not found' }); return; }
       try {
+        if (req.method === 'GET' && url.searchParams.get('scope') === 'features') {
+          send(200, await service.features(scope.get('loader')));
+          return;
+        }
         if (req.method === 'POST') {
           const input = await readJsonBody(req, { maxBytes: 8192 });
           if (input.action === 'settings') await service.settings(input.autoUpdate);

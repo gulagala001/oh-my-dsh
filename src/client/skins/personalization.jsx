@@ -1,10 +1,11 @@
+import { paletteId } from './palette.mjs';
 import { Button, Select } from '../native-controls.jsx';
 import React from 'react';
 import { AdvancedAppearance } from './advanced.jsx';
 
 export function Personalization({ runtime, state, act }) {
   const bg = state.background;
-  const source = state.palettes.find(p => p.id === (state.palette === 'theme' ? state.selected : state.palette));
+  const source = state.palettes.find(p => p.id === (state.palette === 'theme' ? paletteId(state.selected) : state.palette));
   const groups = [...new Set(state.palettes.map(p => p.group))];
   const mode = document.documentElement.dataset.appearance || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   const palette = source?.tokens[mode];

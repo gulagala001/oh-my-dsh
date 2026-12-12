@@ -1,3 +1,4 @@
+import { trackProgram } from './host/tool-view.mjs';
 import { setPresentedExecutor, FULL_PRESENTED_TOOLS } from './host/prompt-provider.mjs';
 import { projectToolDeclarations } from './cc-adaptation/adapter.mjs';
 import { readFile } from 'node:fs/promises';
@@ -52,6 +53,14 @@ export function installPtcPresentation(ctx, Executor, directTools, scopes) {
   return { sample };
 }
 export async function apply(ctx) {
+  if (typeof ctx.tools.setRoot === 'function') {
+    const { PtcToolRegistry } = await import('@deepseek-ai/dsh-tool-registry-ptc');
+    ctx.fiber.assertActive();
+    const registry = new PtcToolRegistry(ctx, { name: 'run_code', host: 'bound' });
+    registry.mountRoot();
+    trackProgram(ctx, registry);
+    return;
+  }
   const entry = [...ctx.loader.entries()].find(row => row.options.name === '@deepseek-ai/dsh-tools');
   if (!entry) throw Error('The matching native tool registry is missing');
   const specs = JSON.parse(await readFile(new URL('../lib/host/ptc-native.dependencies.json', import.meta.url), 'utf8'));

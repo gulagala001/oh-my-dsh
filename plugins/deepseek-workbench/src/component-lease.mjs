@@ -3,19 +3,13 @@ import { Context } from '@deepseek-ai/cordis';
 // The root owns the Fiber. Each plugin scope leases it until its effect exits.
 // Keep the v1 cell shape so installed copies can join the same isolate.
 export function leaseComponent(ctx, key, label, component, config) {
-  const scopes = ctx.root[key] ??= new Map();
-  let state = scopes.get(label);
-  if (!state) {
-    state = { owners: new Set(), host: ctx.root.extend({ [Context.isolate]: ctx[Context.isolate] }),
-      pending: Promise.resolve(), fiber: null, phase: 'idle' };
-    scopes.set(label, state);
-  }
-  const revision = component.runtimeRevision;
-  if (state.component === undefined || !state.owners.size && revision === undefined || revision !== undefined && revision > (state.runtimeRevision ?? -1)) {
-    state.component = component;
-    state.config = config;
-    state.runtimeRevision = revision;
-  }
+  const root = ctx[Symbol.for('cordis.root')] ?? ctx.root;
+  const scopes = root[key] ??= new Map();
+  const state = scopes.get(label) ?? {
+    owners: new Set(), host: root.extend({ [Context.isolate]: ctx[Context.isolate] }),
+    pending: Promise.resolve(), fiber: null, phase: 'idle',
+  };
+  const revision = component.runtimeRevision, vacant = !state.owners.size;
 
   async function release() {
     state.phase = 'retiring';
@@ -58,10 +52,24 @@ export function leaseComponent(ctx, key, label, component, config) {
 
   const owner = ctx.fiber;
   if (!state.owners.has(owner)) {
+    // Cordis rejects effects on a retired fiber. Only an admitted owner can
+    // publish a new cell or change the revision chosen for existing owners.
     ctx.effect(() => {
+      let released = false;
       state.owners.add(owner);
-      return () => { state.owners.delete(owner); return reconcile(); };
+      return () => {
+        if (released && state.phase !== 'cleanup-failed') return state.pending;
+        if (!released) state.owners.delete(owner);
+        released = true;
+        return reconcile();
+      };
     });
+  }
+  scopes.set(label, state);
+  if (state.component === undefined || vacant && revision === undefined || revision !== undefined && revision > (state.runtimeRevision ?? -1)) {
+    state.component = component;
+    state.config = config;
+    state.runtimeRevision = revision;
   }
   return reconcile();
 }

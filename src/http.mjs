@@ -1,3 +1,4 @@
+import { ownerRejection } from './owner-request.mjs';
 import { Readable } from 'node:stream';
 import { pipeline as streamPipeline } from 'node:stream/promises';
 
@@ -46,9 +47,9 @@ export function sendJson(res, status, value) {
   res.end(body);
 }
 
-export function rejectUntrusted(ctx, req, res) {
+export function rejectUntrusted(ctx, req, res, peer) {
   const connection = ctx.get?.('connection');
-  const status = typeof connection?.requestRejection === 'function' ? connection.requestRejection(req) : 503;
+  const status = ownerRejection(connection, req, peer);
   if (status === undefined) return false;
   res.writeHead(status, { 'Cache-Control': 'no-store' }); res.end(); return true;
 }

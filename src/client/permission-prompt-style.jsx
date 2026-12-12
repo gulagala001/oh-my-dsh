@@ -1,16 +1,12 @@
+import { api } from './api.mjs';
 import React from 'react';
 import { acquirePermissionMenu } from '../../plugins/persona/src/client/permission-menu.jsx';
 import { PROMPT_STYLES } from '../prompt-styles/options.mjs';
 import { Icon } from './native-icons.jsx';
 
 const prefix = 'omd-prompt-style:';
-async function request(sessionId, style, signal) {
-  const response = await fetch('oh-my-dsh/api/prompt-style?session=' + encodeURIComponent(sessionId), { signal,
-    ...(style === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ style }) }) });
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error || '读取提示词风格失败');
-  return data;
-}
+const request = (sessionId, style, signal) => api('/prompt-style?session=' + encodeURIComponent(sessionId),
+  style === undefined ? undefined : { style }, signal, { fallback: '读取提示词风格失败' });
 
 export class PromptStyleMenu extends React.Component {
   state = { data: null, error: '', busy: false, loading: false, visibleSetting: undefined };

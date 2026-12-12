@@ -1,7 +1,7 @@
-import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, Input, Menu, Modal, Tooltip, IconSearchOutlineRegular, IconEllipsisOutlineRegular, IconChevronLeftOutlineMedium,
   IconChevronDownOutlineRegular, IconRefreshOutlineRegular, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
-import { api, openers, openIn } from './api.mjs';
+import { api, openers, openIn, resource } from './api.mjs';
 
 export const Env = createContext(null);
 export const cx = (...parts) => parts.filter(Boolean).join(' ');
@@ -23,6 +23,7 @@ const SCOPE_KEY = 'dsh-extensions.scope';
 const scopeListeners = new Set();
 let scopeValue = (() => { try { return localStorage.getItem(SCOPE_KEY) || 'global'; } catch { return 'global'; } })();
 export function setScope(value) {
+  if (scopeValue === value) return;
   scopeValue = value;
   try { localStorage.setItem(SCOPE_KEY, value); } catch {}
   for (const listener of scopeListeners) listener();
@@ -30,19 +31,9 @@ export function setScope(value) {
 const subscribeScope = listener => { scopeListeners.add(listener); return () => scopeListeners.delete(listener); };
 export function useScopes() {
   const scope = useSyncExternalStore(subscribeScope, () => scopeValue);
-  const [catalog, setCatalog] = useState({ scopes: null, error: null });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    api('/state', undefined, controller.signal).then(({ scopes }) => {
-      if (!Array.isArray(scopes)) throw new Error('Invalid workspace list');
-      if (!controller.signal.aborted) setCatalog({ scopes, error: null });
-    }).catch(error => { if (!controller.signal.aborted) setCatalog({ scopes: null, error }); });
-    return () => controller.abort();
-  }, [attempt]);
-  const { scopes, error } = catalog;
+  const { data, error, reload } = useResource('/state');
+  const scopes = data?.scopes;
   const known = !scopes || scope === 'global' || scopes.some(item => item.id === scope);
-  const reload = () => { setCatalog({ scopes: null, error: null }); setAttempt(value => value + 1); };
   return { scope: known ? scope : 'global', scopes: scopes ?? [], ready: !!scopes, error, reload };
 }
 
@@ -52,26 +43,10 @@ export function ScopedPage({ component: Component }) {
   return <Component key={catalog.scope} scope={catalog.scope} scopes={catalog.scopes}/>;
 }
 
-/** Load-on-mount with explicit reload; a stale response never replaces a newer one. */
-export function useResource(load, deps) {
-  const [state, setState] = useState({ data: null, error: null, loading: true });
-  const ticket = useRef(0), pending = useRef(0);
-  const reload = useCallback(async ({ quiet = false, idleOnly = false } = {}) => {
-    if (idleOnly && pending.current) return;
-    const mine = ++ticket.current;
-    pending.current = mine;
-    if (!quiet) setState(current => ({ ...current, loading: true }));
-    try {
-      const data = await load();
-      if (ticket.current !== mine) return;
-      setState({ data, error: null, loading: false });
-      return data;
-    } catch (error) {
-      if (ticket.current === mine) setState(current => ({ data: quiet ? current.data : null, error, loading: false }));
-    } finally { if (pending.current === mine) pending.current = 0; }
-  }, deps);
-  useEffect(() => { void reload(); return () => { ++ticket.current; pending.current = 0; }; }, [reload]);
-  return { ...state, reload };
+export function useResource(path, snapshot) {
+  const view = useMemo(() => resource(signal => api(path, undefined, signal)), [path, snapshot]);
+  const state = useSyncExternalStore(view.subscribe, view.getSnapshot);
+  return { ...state, reload: view.reload };
 }
 
 /** Run one write at a time and keep its failure visible next to the controls. */
@@ -79,15 +54,16 @@ export function useAction() {
   const [busy, setBusy] = useState(false), [error, setError] = useState(null), [notice, setNotice] = useState('');
   const timer = useRef(), owner = useRef(null);
   useEffect(() => {
-    owner.current = { pending: false };
-    return () => { owner.current = null; clearTimeout(timer.current); };
+    const controller = new AbortController();
+    owner.current = { pending: false, signal: controller.signal };
+    return () => { owner.current = null; clearTimeout(timer.current); controller.abort(); };
   }, []);
   const run = useCallback(async (task, success) => {
     const current = owner.current;
     if (!current || current.pending) return false;
     current.pending = true; setBusy(true); setError(null);
     try {
-      const value = await task();
+      const value = await task(current.signal);
       if (owner.current !== current) return false;
       if (success) { setNotice(success); clearTimeout(timer.current); timer.current = setTimeout(() => setNotice(''), 2400); }
       return value ?? true;

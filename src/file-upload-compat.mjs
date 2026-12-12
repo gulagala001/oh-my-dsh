@@ -15,7 +15,7 @@ const isLegacyNativeResolver = resolve => typeof resolve === 'function'
 // the wrapper differs from the stored callback, so removal leaves it registered.
 // Use the raw receiver for this identity-only method; keep the host implementation.
 export function installFileUploadCompatibility(ctx) {
-  const root = ctx.root;
+  const root = (ctx[Symbol.for('cordis.root')] ?? ctx.root);
   if (root[installed]) return;
   root[installed] = true;
   root.inject(['fileUploads'], async scope => {

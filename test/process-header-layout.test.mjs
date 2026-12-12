@@ -12,8 +12,8 @@ import { chromium } from 'playwright';
 import { adaptChatStyleFactory, inlineFactoryAssets } from '../scripts/chat-style-adapter.mjs';
 
 const require = createRequire(import.meta.url), React = require('react');
-const raw = (await readFile(new URL('../vendor/dsh/ui-chat/lib/client.js', import.meta.url), 'utf8')).replace(/^\/\/# sourceMappingURL=.*\n?/gm, '');
-const headerSource = await readFile(new URL('../vendor/dsh/ui-chat/src/client/chat/ChatGroupSeat.tsx', import.meta.url), 'utf8');
+const raw = (await readFile(new URL('../.cache/dsh-inputs/ui-chat/lib/client.js', import.meta.url), 'utf8')).replace(/^\/\/# sourceMappingURL=.*\n?/gm, '');
+const headerSource = await readFile(new URL('../.cache/dsh-inputs/ui-chat/src/client/chat/ChatGroupSeat.tsx', import.meta.url), 'utf8');
 const cssMap = runInNewContext('(' + raw.match(/var ChatGroupSeat_module_css_default = (\{[\s\S]*?\n\s*\});/)[1] + ')');
 const headerCSS = code => JSON.parse(code.match(/const css\$\d+ = ("(?:[^"\\]|\\.)*");\n\s*const tagId\$\d+ = "@deepseek-ai\/dsh-client-ui-chat\/ChatGroupSeat\.module\.css";/)[1]);
 function evaluate(source, loader = 'ts') {
@@ -28,8 +28,8 @@ function evaluate(source, loader = 'ts') {
   });
   return module.exports;
 }
-const processTitles = evaluate(await readFile(new URL('../vendor/dsh/ui-chat/src/client/chat/step-process.ts', import.meta.url), 'utf8'));
-const dictionaries = evaluate(await readFile(new URL('../vendor/dsh/ui-chat/src/client/locale.ts', import.meta.url), 'utf8'));
+const processTitles = evaluate(await readFile(new URL('../.cache/dsh-inputs/ui-chat/src/client/chat/step-process.ts', import.meta.url), 'utf8'));
+const dictionaries = evaluate(await readFile(new URL('../.cache/dsh-inputs/ui-chat/src/client/locale.ts', import.meta.url), 'utf8'));
 const { ProcessGroupHeader } = evaluate(headerSource + '\nexport { ProcessGroupHeader };', 'tsx');
 const detail = 'Synthetic layout fixture: summarize the sample workspace and keep status labels visible. '.repeat(12);
 function markup({ language = 'zh', closed = false, count = 24, failures = 1, stopped = 0, open = false } = {}) {

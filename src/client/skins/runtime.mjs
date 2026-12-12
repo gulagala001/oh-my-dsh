@@ -3,12 +3,12 @@ import { advancedDefaults, normalizeAdvanced, advancedTokens, advancedCss, prepa
 import { bundledSkins, bundledAssets } from './bundled.mjs';
 import { validateSkin, compileSkinCss } from './format.mjs';
 import { liveHostTokens, tokenCss, customTokenCss } from './mapping.mjs';
-import { composePalette, paletteCatalog } from './palette.mjs';
-import { extraPalettes } from './palettes.mjs';
+import { composePalette, paletteCatalog, paletteId } from './palette.mjs';
 import { createBackgroundRuntime, backgroundDefaults } from './background.mjs';
 import { appearanceCoordinator } from './coordinator.mjs';
 import { createAttributeMarkers } from '../attribute-markers.mjs';
 import { glyphOwnership } from '../../../plugins/glyph-theme/src/shared/ownership.mjs';
+import conversationCss from './conversation.css';
 import windowChromeCss from '../../../plugins/glyph-theme/src/shared/window-chrome.css';
 export const STORAGE_KEY = 'omd.skins.v1';
 // OMD and the standalone theme manager ship this file unchanged; product
@@ -21,8 +21,13 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
   const defaults = () => advancedDefaults(brand);
   const recovery = new URLSearchParams(location.search).get('omd-skin') === 'default';
   let state = { active: false, skins: [], palettes: paletteCatalog([]), selected: 'default', palette: 'theme', reduceEffects: false, advanced: defaults(), background: { ...backgroundDefaults, name: '', url: '', loading: false, error: '' }, error: '' };
-  let disposeTokens, releaseGlyph, style, customStyle, windowStyle, disposed = false, logoSequence = 0, owning = false;
+  let disposeTokens, releaseGlyph, style, tokens, customStyle, windowStyle, disposed = false, logoSequence = 0, owning = false;
   const effectsRoot = document.documentElement;
+  const markers = new Map();
+  function mark(name, value) {
+    if (!markers.has(name)) markers.set(name, createAttributeMarkers('data-' + name));
+    markers.get(name).update(value === undefined ? new Map() : new Map([[effectsRoot, value]]));
+  }
   const effectsMarkers = createAttributeMarkers('data-omd-reduce-effects');
   const syncEffects = () => effectsMarkers.update(new Map(state.reduceEffects ? [[effectsRoot, '']] : []));
   const listeners = new Set();
@@ -39,13 +44,17 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
   // and layout apply at once, then the theme re-applies with the full body.
   const load = item => {
     if (item.css !== null || item.loading || item.failed) return;
-    item.loading = fetch(assetUrl(item.asset)).then(response => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.text();
-    }).then(text => { item.css = compileSkinCss(text, item.skin.id); }, () => {
-      item.failed = true;
-      state = { ...state, error: `${item.skin.name} 的字体与样式未能加载，已先使用它的配色；重新选择该主题即可重试。` };
-    }).finally(() => { item.loading = null; if (!disposed && prepared.get(state.selected) === item) { apply(); emit(); } });
+    item.loading = Promise.resolve().then(async () => {
+      const response = await fetch(assetUrl(item.asset));
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      item.css = compileSkinCss(await response.text(), item.skin.id);
+    }).catch(() => { item.failed = true; }).finally(() => {
+      item.loading = null;
+      if (disposed || prepared.get(state.selected) !== item) return;
+      if (item.failed) state = { ...state, error: `${item.skin.name} 的字体与样式未能加载，已先使用它的配色。重新选择该主题即可重试。` };
+      else apply();
+      emit();
+    });
   };
   let prepared = new Map();
   const emit = () => { state = { ...state }; for (const fn of listeners) fn(); };
@@ -54,6 +63,7 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
     brand = usesCompanion ? companionBrand.brand : ownBrand;
     const next = { ...state, skins: [], selected: 'default', palette: 'theme', reduceEffects: false, advanced: defaults(), error: '' };
     const ready = new Map(bundled), savedIds = new Set();
+    let savedPalette;
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
       if (saved.skins !== undefined && !Array.isArray(saved.skins)) throw new Error('皮肤列表损坏');
@@ -66,7 +76,7 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
       }
       if (ready.has(saved.selected)) next.selected = saved.selected;
       else if (saved.selected === undefined) next.selected = defaultSkin;
-      if (ready.has(saved.palette) || extraPalettes.some(p => p.id === saved.palette)) next.palette = saved.palette;
+      savedPalette = saved.palette;
       next.reduceEffects = saved.reduceEffects === true;
       next.advanced = normalizeAdvanced(saved.advanced, brand);
       storedBrand = saved.advanced?.brand;
@@ -87,6 +97,7 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
     if (recovery) { next.selected = 'default'; next.palette = 'theme'; next.advanced = defaults(); next.advanced.brand = { ...next.advanced.brand, logo: 'native', title: 'native' }; }
     next.skins = [...ready.values()].map(item => item.skin);
     next.palettes = paletteCatalog(next.skins);
+    if (next.palettes.some(p => p.id === savedPalette)) next.palette = savedPalette;
     if (JSON.stringify(next.advanced.brand) !== JSON.stringify(state.advanced.brand)) ++logoSequence;
     state = next; prepared = ready;
   };
@@ -94,7 +105,7 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
     const root = document.documentElement;
     if (state.active && (state.selected !== 'default' || state.palette !== 'theme' || state.advanced.enabled)
       && root.dataset.appearance !== snapshot.active.colorScheme) {
-      root.dataset.appearance = snapshot.active.colorScheme;
+      mark('appearance', snapshot.active.colorScheme);
       // The native presenter may have run before this mode marker changed.
       // Set it first, so the nested notification cannot rebroadcast again.
       ctx.emit('theme/change', snapshot);
@@ -102,17 +113,44 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
     emit();
   };
   const background = createBackgroundRuntime(appearanceCss, value => { state = { ...state, background: value }; emit(); }, { recovery, enabled: false, observeSurfaces });
-  const clearTheme = () => {
-    const root = document.documentElement;
-    style?.remove(); style = undefined;
-    customStyle?.remove(); customStyle = undefined;
-    windowStyle?.remove(); windowStyle = undefined;
-    root.classList.remove('omd');
-    for (const name of ['omdSkin', 'omdLayout', 'omdPalette', 'omdColors', 'appearance', 'omdCustom']) delete root.dataset[name];
+  // Layout, palette and personal overrides change independently. Keep the
+  // host's cascade order and avoid reparsing layout and fonts on color edits.
+  let painted, paintedCss, addedClass = false;
+  const sheet = (name, before = null) => {
+    const node = document.createElement('style');
+    node.dataset[name] = '';
+    document.head.insertBefore(node, before);
+    return node;
+  };
+  const setSkin = (current, source, composed) => {
+    if (current && !effectsRoot.classList.contains('omd')) { effectsRoot.classList.add('omd'); addedClass = true; }
+    if (!current && addedClass) { effectsRoot.classList.remove('omd'); addedClass = false; }
+    mark('omd-skin', current?.skin.id);
+    mark('omd-layout', current?.skin.layout);
+    mark('omd-colors', composed ? '' : undefined);
+    mark('omd-palette', source?.id);
+    if (!composed) {
+      style?.remove(); tokens?.remove();
+      style = tokens = painted = paintedCss = undefined;
+      return;
+    }
+    tokens ??= sheet('omdPaletteStyle', customStyle);
+    const css = tokenCss(composed, 'html[data-omd-colors]');
+    if (tokens.textContent !== css) tokens.textContent = css;
+    if (style && current === painted && current?.css === paintedCss) return;
+    style ??= sheet('omdSkinStyle', customStyle);
+    style.dataset.omdSkinStyle = current?.skin.id || 'default';
+    setHostStyle(style, [current ? layoutBaseCss : '', adapterCss, conversationCss, current?.css, layouts[current?.skin.layout]].join('\n'));
+    painted = current; paintedCss = current?.css;
   };
   const release = () => {
     if (!owning) return;
-    background.setEnabled(false); clearTheme();
+    background.setEnabled(false);
+    setSkin();
+    for (const marker of markers.values()) marker.dispose();
+    markers.clear();
+    customStyle?.remove(); customStyle = undefined;
+    windowStyle?.remove(); windowStyle = undefined;
     disposeTokens?.(); disposeTokens = undefined;
     releaseGlyph?.(); releaseGlyph = undefined; owning = false;
   };
@@ -129,50 +167,36 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
     } else if (active?.skin.layout !== 'glyph-motion' && releaseGlyph) {
       const off = releaseGlyph; releaseGlyph = undefined; off();
     }
-    // Theme edits retain appearance ownership and the existing background DOM.
-    // Only coordinator handoff/unload releases surfaces and their observers.
-    clearTheme();
-    // Native appearance needs the same interaction contract as selected skins.
-    // Keep it for this owner's lifetime, including palette-only customization.
-    windowStyle = document.createElement('style'); windowStyle.dataset.omdWindowChrome = '';
-    setHostStyle(windowStyle, windowChromeCss); document.head.append(windowStyle);
-    const root = document.documentElement;
+    if (!windowStyle) {
+      windowStyle = sheet('omdWindowChrome');
+      setHostStyle(windowStyle, windowChromeCss);
+    }
     if (active?.css === null) load(active);
     const source = state.palettes.find(p => p.id === state.palette);
     const composed = composePalette(active?.skin, source);
     background.setEnabled(active?.skin.layout !== 'glyph-motion');
     background.reduceEffects(state.reduceEffects);
+    mark('appearance', composed || state.advanced.enabled ? ctx.theme.getTheme().active.colorScheme : undefined);
+    setSkin(active, source, composed);
+    mark('omd-custom', state.advanced.enabled ? '' : undefined);
+    if (state.advanced.enabled) {
+      customStyle ??= sheet('omdCustomStyle');
+      setHostStyle(customStyle, customTokenCss(advancedTokens(state.advanced)) + '\n' + advancedCss(state.advanced));
+    } else { customStyle?.remove(); customStyle = undefined; }
     if (!composed) { disposeTokens?.(); disposeTokens = undefined; }
     if (!composed && !state.advanced.enabled) return;
-    root.dataset.appearance = ctx.theme.getTheme().active.colorScheme;
-    if (composed) {
-      root.dataset.omdColors = '';
-      if (source) root.dataset.omdPalette = source.id;
-      if (active) { root.classList.add('omd'); root.dataset.omdSkin = active.skin.id; }
-      if (active?.skin.layout) root.dataset.omdLayout = active.skin.layout;
-      style = document.createElement('style'); style.dataset.omdSkinStyle = active?.skin.id || 'default';
-      setHostStyle(style, (active ? layoutBaseCss + '\n' : '') + tokenCss(composed, 'html[data-omd-colors]') + '\n' + adapterCss + '\n' + (active?.css || '')
-        + (active?.skin.layout ? '\n' + (layouts[active.skin.layout] || '') : ''));
-      document.head.append(style);
-    }
-    const overrides = advancedTokens(state.advanced);
-    if (state.advanced.enabled) {
-      root.dataset.omdCustom = '';
-      customStyle = document.createElement('style'); customStyle.dataset.omdCustomStyle = '';
-      setHostStyle(customStyle, customTokenCss(overrides) + '\n' + advancedCss(state.advanced));
-      document.head.append(customStyle);
-    }
     if (composed && !disposeTokens) disposeTokens = ctx.theme.overrideTokens(tokenOwner, liveHostTokens());
     // Existing layers keep their order. The native presenter still needs to
     // refresh metadata from the body's newly computed CSS variable palette.
     else ctx.emit('theme/change', ctx.theme.getTheme());
   };
   const save = (next, editBrand = false) => {
+    if (disposed) throw new Error('外观设置已关闭，请重新打开。');
     const nextBrand = editBrand ? next.advanced.brand : storedBrand;
     try { localStorage.setItem(storageKey, JSON.stringify({ skins: next.skins.filter(skin => !skin.builtin), selected: next.selected, palette: next.palette, reduceEffects: next.reduceEffects, advanced: { ...next.advanced, brand: nextBrand }, brandEdited: brandEdited || editBrand })); }
     catch { throw new Error('浏览器存储不可用或空间不足，未更改皮肤。请移除不用的皮肤后重试。'); }
     storedBrand = nextBrand; brandEdited ||= editBrand;
-    state = { ...next, palettes: paletteCatalog(next.skins), error: '' }; apply(); emit();
+    state = { ...next, palettes: next.skins === state.skins ? state.palettes : paletteCatalog(next.skins), error: '' }; apply(); emit();
   };
   read();
   // This user preference also applies to the native theme and OMAA surfaces.
@@ -218,8 +242,9 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn); },
     getAppearance: () => ctx.theme.getTheme().preference,
     async setAppearance(value) {
-      const form = ctx.configForms.get('ui-theme');
-      if (form.getSnapshot().mode === 'memory') return ctx.theme.setTheme(value);
+      if (disposed) throw new Error('外观设置已关闭，请重新打开。');
+      const form = ctx.configForms?.get?.('ui-theme');
+      if (!form?.set || form.getSnapshot?.()?.mode === 'memory') return ctx.theme.setTheme(value);
       // rc.2 re-adopts the shared settings mirror during writes. Let the
       // native form commit before the theme adopts it, so an older snapshot
       // cannot flash the previous palette over an optimistic selection.
@@ -246,7 +271,7 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
       const baseline = bundled.get(id);
       const previous = prepared.get(id);
       if (baseline) prepared.set(id, baseline); else prepared.delete(id);
-      try { save({ ...state, skins: [...state.skins.filter(s => s.id !== id), ...(baseline ? [baseline.skin] : [])], selected: state.selected === id ? 'default' : state.selected, palette: state.palette === id && !baseline ? 'theme' : state.palette }); }
+      try { save({ ...state, skins: [...state.skins.filter(s => s.id !== id), ...(baseline ? [baseline.skin] : [])], selected: state.selected === id ? 'default' : state.selected, palette: state.palette === paletteId(id) && !baseline ? 'theme' : state.palette }); }
       catch (error) { if (previous) prepared.set(id, previous); throw error; }
     },
     setAdvanced(value) {
@@ -262,6 +287,7 @@ export function createSkinRuntime(ctx, adapterCss, layouts = {}, appearanceCss =
     resetAdvanced() { ++logoSequence; save({ ...state, advanced: defaults() }, true); },
     reduceEffects: value => save({ ...state, reduceEffects: value }),
     reset() {
+      if (disposed) return;
       const next = { ...state, selected: 'default' };
       try { save(next); }
       catch (error) { state = { ...next, error: '已恢复默认外观，但浏览器未能保存此选择。' }; apply(); emit(); }

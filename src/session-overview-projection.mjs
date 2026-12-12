@@ -1,3 +1,4 @@
+import { textBoundary } from './text-boundary.mjs';
 import { z } from 'zod';
 import { directoryAt, resolveFilePath } from './file-paths.mjs';
 
@@ -5,6 +6,7 @@ const pathValue = value => typeof value === 'string' && value.trim() ? value : n
 const absolute = value => /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value);
 // Same successful first-party mutations as DSH's native deliverables view.
 function mutationPath(name, raw) {
+  if (name !== 'write' && name !== 'edit' && name !== 'str_replace_editor') return null;
   let args;
   try { args = JSON.parse(raw); } catch { return null; }
   if (!args || typeof args !== 'object') return null;
@@ -16,6 +18,16 @@ function mutationPath(name, raw) {
   return null;
 }
 function mergeResources(items, added, time) {
+  // The common path is one new output. Keep the previous projection intact
+  // without reconstructing a map of every earlier file on each write.
+  if (added.length === 1) {
+    const item = { ...added[0], observedAt: time };
+    const index = items.findIndex(previous => previous.id === item.id);
+    const next = items.slice();
+    if (index >= 0) next.splice(index, 1);
+    next.push(item);
+    return next;
+  }
   const resources = new Map(items.map(item => [item.id, item]));
   for (const item of added) {
     resources.delete(item.id);
@@ -41,22 +53,22 @@ export function foldOverview(state, event) {
   if (event.seq < state.inheritedEventCount) return state;
   if (event.type === 'assistant/message' && event.surfaceOp === 'append') {
     const text = (data.message?.content ?? data.content ?? []).filter(block => block.type === 'text').map(block => block.text).join(' ').trim();
-    return text ? { ...state, activity: text.slice(0, 240) } : state;
+    return text ? { ...state, activity: text.slice(0, textBoundary(text, Math.min(text.length, 240))) } : state;
   }
   if (event.type === 'step/start') return { ...state, activity: '正在处理' };
   if (event.type === 'tool/call') {
     const labels = { read: '读取文件', write: '写入文件', edit: '编辑文件', bash: '运行命令', workflow: '执行工作流', send_message: '发送消息', team_send_message: '发送消息' };
-    state = { ...state, activity: labels[data.name] || `使用 ${data.name}` };
+    state = { ...state, activity: Object.hasOwn(labels, data.name) ? labels[data.name] : `使用 ${data.name}` };
     const path = resolveFilePath(directoryAt(state.directories), mutationPath(data.name, data.arguments));
     return path ? { ...state, calls: { ...state.calls, [data.callId]: path } } : state;
   }
   if (event.type === 'tool/result' && event.surfaceOp === 'append') {
     if (!data.message?.isError) {
       const files = (data.message?.content ?? []).filter(block => block.type === 'file' && block.attachment?.attachmentId)
-        .map(({ attachment }) => ({ id: `delivery:${attachment.attachmentId}:${attachment.name}`, kind: 'file', file: attachment, label: attachment.name }));
+        .map(({ attachment }) => ({ id: 'delivery:' + JSON.stringify([attachment.attachmentId, attachment.name]), kind: 'file', file: attachment, label: attachment.name }));
       if (files.length) state = { ...state, outputs: mergeResources(state.outputs, files, event.time) };
     }
-    const id = data.message?.source?.callId, argumentPath = Object.hasOwn(state.calls, id) ? state.calls[id] : undefined;
+    const id = data.message?.source?.callId ?? data.message?.toolCallId, argumentPath = typeof id === 'string' && Object.hasOwn(state.calls, id) ? state.calls[id] : undefined;
     if (!argumentPath) return state;
     const calls = { ...state.calls }; delete calls[id];
     if (data.message.isError) return { ...state, calls };
@@ -85,11 +97,19 @@ export function foldOverview(state, event) {
       // Match the native panel's identity: absent and explicitly empty are
       // distinct phases, including when a saved projection is read cold.
       const name = data.phase ?? null, key = name === null ? 'missing' : `value:${name.length}:${name}`;
-      const phase = old.data.phases.find(phase => phase.key === key) ?? { key, phase: name, members: [] };
-      const next = { ...phase, members: [...phase.members, { seq: data.seq, childId: data.childId, label: data.label, status: 'running' }] };
-      value.phases = old.data.phases.some(phase => phase.key === key) ? old.data.phases.map(phase => phase.key === key ? next : phase) : [...old.data.phases, next];
+      const phases = value.phases = old.data.phases.slice();
+      const index = phases.findIndex(phase => phase.key === key);
+      const phase = phases[index] ?? { key, phase: name, members: [] };
+      phases[index < 0 ? phases.length : index] = { ...phase, members: [...phase.members,
+        { seq: data.seq, childId: data.childId, label: data.label, status: 'running' }] };
     } else if (event.type === 'tool-workflow/agent-end') {
-      value.phases = old.data.phases.map(phase => ({ ...phase, members: phase.members.map(member => member.seq === data.seq ? { ...member, status: data.outcome } : member) }));
+      value.phases = old.data.phases.map(phase => {
+        const index = phase.members.findIndex(member => member.seq === data.seq);
+        if (index < 0) return phase;
+        const members = phase.members.slice();
+        members[index] = { ...members[index], status: data.outcome };
+        return { ...phase, members };
+      });
     } else if (event.type === 'tool-workflow/run-end') {
       value.status = data.stopReason === 'error' || data.failures?.length ? 'failed' : data.stopReason;
       if (data.failures?.length) value.failures = data.failures;
@@ -103,7 +123,7 @@ export function installOverviewProjection(ctx) {
   const view = z.object({ createdAt: z.number().optional(), sources: z.array(z.any()), outputs: z.array(z.any()), workflows: z.array(z.any()),
     directories: z.array(z.object({ seq: z.number().int(), cwd: z.string() })), activity: z.string().optional(), outcome: z.string().nullable().optional() });
   const schema = view.extend({ inheritedEventCount: z.number(), turn: z.number().optional(), calls: z.record(z.string(), z.string()) });
-  ctx.sessionProjections.register({ key: 'omdOverview', stateVersion: 6, stateSchema: schema,
+  ctx.sessionProjections.register({ key: 'omdOverview', stateVersion: 7, stateSchema: schema,
     init: (header, inheritedEventCount) => ({ inheritedEventCount, createdAt: header.createdAt, sources: [], outputs: [], workflows: [], calls: {},
       directories: header.cwd ? [{ seq: -1, cwd: header.cwd }] : [] }), apply: foldOverview,
     wire: { viewSchema: view, view: ({ createdAt, sources, outputs, workflows, directories, activity, outcome }) => ({ createdAt, sources, outputs, workflows, directories, ...(activity ? { activity } : {}), ...(outcome !== undefined ? { outcome } : {}) }) },

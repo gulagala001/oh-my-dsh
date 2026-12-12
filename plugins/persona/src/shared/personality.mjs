@@ -17,7 +17,7 @@ export const PERSONALITY_FIELDS = Object.freeze([
 ]);
 const extraKeys = PERSONALITY_FIELDS.slice(1).map(field => field.key);
 const fieldKeys = PERSONALITY_FIELDS.map(field => field.key);
-const normalizedName = name => name.normalize('NFC').toLocaleLowerCase('en-US');
+const normalizedName = name => name.normalize('NFC').toLowerCase();
 // Apply only when loading stored/legacy settings. New edits keep strict validation.
 export function migratePersonalityConfig(config = {}) {
   let next = config;
@@ -182,6 +182,50 @@ function fileFromProfile(profile) {
 export function exportPersonalityFile(config = {}, preset = personalityPreset(config)) {
   return JSON.stringify(fileFromProfile(personalityProfile(config, preset)), null, 2) + '\n';
 }
+function availableName(original, used) {
+  let name = original, suffix = 2;
+  while (used.has(normalizedName(name))) {
+    const tail = '（' + suffix++ + '）';
+    const prefix = original.slice(0, MAX_NAME_LENGTH - tail.length).replace(/[\uD800-\uDBFF]$/u, '');
+    name = prefix.trimEnd() + tail;
+  }
+  return name;
+}
+
+// Both libraries can be larger than the original preset count limit. Index
+// each validated collection once and revalidate the complete result on commit.
+export function mergePersonalityPresets(current, legacy) {
+  const presets = savedPersonalityPresets(current), ids = {};
+  const byId = new Map(presets.map(item => [item.id, item]));
+  const used = new Set(personalityOptions({}).map(option => normalizedName(option.label)));
+  for (const item of presets) used.add(normalizedName(item.name));
+  function add(item, remap) {
+    if (remap) {
+      const name = availableName(item.name, used);
+      const id = newPresetId();
+      ids[item.id] = id;
+      item = { ...item, id, name, description: item.description ?? '' };
+    }
+    byId.set(item.id, item);
+    used.add(normalizedName(item.name));
+    presets.push(item);
+  }
+  for (const old of savedPersonalityPresets(legacy)) {
+    const existing = byId.get(old.id);
+    if (existing && existing.name === old.name && existing.text === old.text
+        && (existing.description ?? '') === (old.description ?? '')
+        && extraKeys.every(key => existing.modules?.[key] === old.modules?.[key])) continue;
+    add(old, existing || used.has(normalizedName(old.name)));
+  }
+  const old = personalityProfile(legacy, 'custom'), existing = personalityProfile(current, 'custom');
+  if (old.description !== existing.description || fieldKeys.some(key => old.modules[key] !== existing.modules[key])) {
+    const { identity, ...extra } = old.modules;
+    add({ id: 'custom', name: '自定义（导入）', text: identity, description: old.description,
+      ...(Object.keys(extra).length ? { modules: extra } : {}) }, true);
+  }
+  return { presets, ids };
+}
+
 export function importPersonalityFile(config, raw) {
   if (typeof raw !== 'string' || new TextEncoder().encode(raw).byteLength > PERSONALITY_FILE_LIMIT) throw Error('人格文件不能超过 1 MiB');
   let file;
@@ -192,11 +236,7 @@ export function importPersonalityFile(config, raw) {
   object(file.modules, '人格模块');
   const content = modules(file.modules, true), description = validText(file.description ?? '', '人格简介', 1000);
   const used = new Set(personalityOptions(config).map(item => normalizedName(item.label)));
-  let name = file.name, suffix = 2;
-  while (used.has(normalizedName(name))) {
-    const tail = '（' + suffix++ + '）';
-    name = file.name.slice(0, MAX_NAME_LENGTH - tail.length).trimEnd() + tail;
-  }
+  const name = availableName(file.name, used);
   return savePersonalityPreset(config, { name, description, modules: content });
 }
 export function personalityCreatorPrompt(config = {}, preset = personalityPreset(config)) {

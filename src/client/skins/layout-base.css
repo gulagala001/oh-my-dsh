@@ -122,3 +122,20 @@ html[data-omd-skin] .Sixlwa_bubble { border-radius: 18px; padding: 11px 16px; }
 /* Prose separates operation segments; only rows inside a list stay tightly spaced. */
 html[data-omd-skin] [data-chat-flow-kind=assistant-step][data-chat-group-part=response][data-turn-process-member] { --dsh-chat-flow-gap: 16px; }
 html[data-omd-skin] [data-chat-flow-key]:has([data-cu-group]) { --dsh-chat-flow-gap: 8px; }
+
+/* Hosts with a grid place the title and actions in their own cells.
+   Older releases nest the title inside the navigation column. */
+html.omd[data-omd-skin][data-omd-layout] .VOzbGW_panel:has(> .VOzbGW_navTitle) {
+  & > .VOzbGW_navTitle {
+    align-self: center; padding: 12px 8px 12px 20px;
+    margin: 0; line-height: 24px; border-bottom: 0;
+  }
+  & > .VOzbGW_header { align-items: center; padding: 10px 14px; min-height: 50px; height: auto; margin: 0; }
+  @media (max-width: 767px) {
+    & > .VOzbGW_navTitle { font-size: 16px; padding-inline: 14px 0; }
+    & > .VOzbGW_header { gap: 6px; padding-inline: 6px 12px; }
+    & > .VOzbGW_header :is(.VOzbGW_actions,.VOzbGW_close) { position: static; }
+    & > .VOzbGW_nav { width: auto; padding: 0; }
+    & > .VOzbGW_options { padding: 12px 16px 24px; }
+  }
+}

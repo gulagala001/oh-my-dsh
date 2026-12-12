@@ -1,8 +1,4 @@
 Read a UTF-8 text file and return line-numbered content.
 
-- Pass `file_path` using the Session filesystem. Use the tool's actual range fields when only part of a large file is needed.
-- Treat a truncated result as partial. Follow the returned range or continuation guidance before making claims about the rest of the file.
-- Use `read_image` for supported images. This tool reads UTF-8 text; use document tools for other formats.
-- Re-read the relevant area when correctness depends on the resulting file contents; a successful write is not a test of the change's behavior.
-
-A read window may be byte-capped and long lines may be truncated even at end of file. Follow write’s complete-source requirements for whole-file preservation.
+Use `file_path`, 1-based `offset` and a line `limit`. Byte limits can truncate long lines even at EOF. Follow returned continuation guidance for missing text. Check the current content before preserving it in a rewrite. Verify behavior separately.
+Use `read_image` for supported images.

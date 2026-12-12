@@ -129,4 +129,7 @@ export function prepareSdk(project = root) {
   return home;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) console.log(prepareSdk());
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  console.log(prepareSdk());
+  if (existsSync(join(root, 'vendor/dsh.json'))) (await import('./host-inputs.mjs')).prepareHostInputs(root, { workflow: false });
+}

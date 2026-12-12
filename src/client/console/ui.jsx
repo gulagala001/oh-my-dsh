@@ -1,10 +1,10 @@
 // OMD console kit: one visual language for every console section and the
 // composer dock items. Colours come from DSH theme aliases only.
-import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Tag as NativeTag, StateDot, useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives';
 import { useAnchoredPosition } from '../../../vendor/workflow/src/client/anchored-position.mjs';
-import { createPoller } from '../polling.mjs';
+export { ConsoleRefresh, usePoll, useReader, useAction } from './requests.mjs';
 import { Icon } from '../native-icons.jsx';
 import { Collapse, useMotionVisible, usePresence } from '../motion.mjs';
 export { MotionPresence } from '../motion.mjs';
@@ -13,15 +13,7 @@ import { Button as NativeButton, Input, Select as NativeSelect } from '../native
 
 export const cx = (...parts) => parts.filter(Boolean).join(' ');
 
-export const api = async (path, value, signal) => {
-  const response = await fetch(`oh-my-dsh/api${path}`, value === undefined ? { signal }
-    : { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(data.error || `HTTP ${response.status}`), { statusCode: response.status });
-  return data;
-};
-export const qs = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== undefined && v !== null && v !== '')).toString();
-
+export { api, qs } from '../api.mjs';
 
 export function Card({ title, extra, children, className, flush, icon }) {
   return <section className={cx('omc-card', flush && 'omc-flush', className)}>
@@ -64,7 +56,13 @@ export function Select({ value, options, onChange, label, width, disabled }) {
 export function Search({ value, onChange, placeholder }) {
   const [draft, setDraft] = useState(value || '');
   useEffect(() => setDraft(value || ''), [value]);
-  useEffect(() => { if (draft === (value || '')) return; const t = setTimeout(() => onChange(draft), 320); return () => clearTimeout(t); }, [draft]);
+  const change = useRef(onChange);
+  useLayoutEffect(() => { change.current = onChange; });
+  useEffect(() => {
+    if (draft === (value || '')) return;
+    const timer = setTimeout(() => change.current(draft), 320);
+    return () => clearTimeout(timer);
+  }, [draft, value]);
   return <div className="omc-search"><Input icon={<Icon name="search" size={14}/>} value={draft} placeholder={placeholder} aria-label={placeholder} onChange={e => setDraft(e.target.value)}/>{draft && <NativeButton type="button" variant="ghost" size="sm" aria-label="清空" onClick={() => { setDraft(''); onChange(''); }}><Icon name="close" size={12}/></NativeButton>}</div>;
 }
 
@@ -247,71 +245,6 @@ export function Steps({ steps }) {
   return <ol className="omc-steps">{steps.map(s => <li key={s.key} className={cx(`omc-step-${s.tone || 'gray'}`)}>
     <Dot tone={s.tone} pulse={s.running}/><div><strong>{s.title}</strong><span>{s.text}</span>{s.detail && <span>{s.detail}</span>}</div>
   </li>)}</ol>;
-}
-
-/** Visible-gated polling with stale-delivery protection. */
-// The console's refresh button bumps this; every poll re-reads in place.
-export const ConsoleRefresh = createContext(0);
-export function usePoll(read, key, { enabled = true, interval = 3000 } = {}) {
-  const [state, setState] = useState({ key: null, data: null, error: '' });
-  const ref = useRef(null), readRef = useRef(read), intervalRef = useRef(interval); readRef.current = read;
-  // Polling faster (for example, an opened popover) reads at once.
-  if (interval < intervalRef.current) queueMicrotask(() => ref.current?.refresh());
-  intervalRef.current = interval;
-  const refreshTick = useContext(ConsoleRefresh);
-  useEffect(() => { if (refreshTick) ref.current?.refresh(); }, [refreshTick]);
-  useEffect(() => {
-    if (!enabled) return;
-    // A changed interval applies to the next read; it does not restart the poller.
-    const poller = createPoller({ interval: () => intervalRef.current, read: signal => readRef.current(signal),
-      onData: data => setState({ key, data, error: '' }),
-      onError: error => setState(old => ({ key, data: old.key === key ? old.data : null, error: error.message })) });
-    ref.current = poller; poller.start();
-    return () => { poller.stop(); ref.current = null; };
-  }, [key, enabled]);
-  const refresh = useCallback(() => ref.current?.refresh(), []);
-  return { data: state.key === key ? state.data : null, error: state.key === key ? state.error : '', refresh };
-}
-
-/** One drawer read; closing, replacing or changing session cancels stale delivery. */
-export function useReader(key) {
-  const [state, setState] = useState({ key, value: null, error: '' });
-  const pending = useRef(null);
-  const cancel = () => { pending.current?.abort(); pending.current = null; };
-  useEffect(() => { setState({ key, value: null, error: '' }); return cancel; }, [key]);
-  const close = (value = null) => { cancel(); setState({ key, value, error: '' }); };
-  const read = async (path, loading = { loading: true }, project = value => value) => {
-    cancel();
-    const controller = new AbortController(); pending.current = controller;
-    setState({ key, value: loading, error: '' });
-    try {
-      const value = await api(path, undefined, controller.signal);
-      if (!controller.signal.aborted) setState({ key, value: project(value), error: '' });
-    } catch (error) {
-      if (!controller.signal.aborted) setState({ key, value: null, error: error.message });
-    } finally { if (pending.current === controller) pending.current = null; }
-  };
-  return { value: state.key === key ? state.value : null, error: state.key === key ? state.error : '', read, close };
-}
-
-export function useAction(onDone, key) {
-  const [state, setState] = useState({ key, busy: null, error: '', notice: '' });
-  const current = useRef(null);
-  useEffect(() => {
-    const owner = {}; current.current = owner;
-    setState({ key, busy: null, error: '', notice: '' });
-    return () => { if (current.current === owner) current.current = null; };
-  }, [key]);
-  const run = useCallback(async (id, task, success) => {
-    const owner = current.current;
-    setState({ key, busy: id, error: '', notice: '' });
-    try {
-      const result = await task();
-      if (!owner || current.current !== owner) return;
-      setState({ key, busy: null, error: '', notice: typeof success === 'function' ? success(result) : success || '' }); onDone?.(); return result;
-    } catch (error) { if (owner && current.current === owner) setState({ key, busy: null, error: error.message, notice: '' }); }
-  }, [onDone, key]);
-  return { ...(state.key === key ? state : { busy: null, error: '', notice: '' }), run, clear: () => setState({ key, busy: null, error: '', notice: '' }) };
 }
 
 /** Anchored popover used by the composer dock items (portal; Escape/outside close). */

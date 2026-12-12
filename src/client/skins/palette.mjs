@@ -7,9 +7,14 @@ export const paletteNames = {
   'ios-liquid-glass': '冰蓝', 'google-material-expressive': '晴空蓝',
   'glyph-motion': '字符黑白',
 };
+// 'theme' is a valid imported skin id but also the default palette choice.
+// A colon cannot appear in a skin id, so existing saved choices remain valid.
+export const paletteId = id => id === 'theme' ? 'skin:theme' : id;
 export function paletteCatalog(skins) {
-  return [...skins.map(({ id, name, tokens }) => ({ id, name: paletteNames[id] || name,
-    group: paletteNames[id] ? '经典' : '导入主题', tokens })), ...extraPalettes];
+  return [...skins.map(({ id, name, tokens }) => {
+    const classic = Object.hasOwn(paletteNames, id);
+    return { id: paletteId(id), name: classic ? paletteNames[id] : name, group: classic ? '经典' : '导入主题', tokens };
+  }), ...extraPalettes];
 }
 const alphaCache = new Map();
 export function colorAlpha(value = '') {
@@ -35,7 +40,7 @@ const materialColor = (color, template) => colorAlpha(template) === 1 ? opaque(c
   : `rgb(from ${color} r g b / ${colorAlpha(template)})`;
 
 export function composePalette(theme, source) {
-  if (!source || source.id === theme?.id) return theme;
+  if (!source || source.id === paletteId(theme?.id)) return theme;
   const tokens = { common: { ...(theme?.tokens.common || {}) } };
   for (const mode of ['light', 'dark']) {
     const original = { ...theme?.tokens.common, ...theme?.tokens[mode] };

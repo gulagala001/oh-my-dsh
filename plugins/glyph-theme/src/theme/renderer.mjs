@@ -12,11 +12,12 @@ import {prepareWaves,ULTRA_DURATION,ULTRA_INTERVAL,ULTRA_RELEASE,CLICK_DURATION}
 // The host owns every hit target, editor, setting and session. Only visible
 // chrome is rendered with characters; icons live in their native DOM bounds.
 const EXTERNAL = NATIVE_CONTENT+', .omd-glyph-canvas, .omd-glyph-chrome';
-const PANEL = 'dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"], [role="listbox"], [role="tooltip"], [popover], [data-menu-material], [data-shortcut-modal="settings"], .omd-model-panel, [data-sonner-toast], .iui-actions-popover, .iui-new-session-notice';
-const BOX = '[data-composer-card], [data-omd-nav-part="create"], [class$="_newSession"], [role="treeitem"][aria-selected="true"], [data-chat-flow-kind="user"] [class*="_bubble"], .tx-cu-user-bubble, pre, fieldset, '+PANEL;
+const HOVER = '[class*="_hoverContent"]:has([data-slot="sidebar.session.row.hover"])';
+const PANEL = HOVER + ', dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"], [role="menu"], [role="listbox"], [role="tooltip"], [popover], [data-menu-material], [data-shortcut-modal="settings"], .omd-model-panel, [data-sonner-toast], .iui-actions-popover, .iui-new-session-notice';
+const BOX = '[data-composer-card], [data-omd-nav-part="create"], [class$="_newSession"], [role="treeitem"][aria-selected="true"], [data-message-bubble], [data-chat-flow-kind="user"] [class*="_bubble"], .tx-cu-user-bubble, pre, fieldset, '+PANEL;
 const CONTROL = 'button, [role="button"], [role="tab"], [role="menuitem"], [role="option"], input, textarea, select, [role="switch"], [role="checkbox"], [role="radio"]';
 const COMPOSER = '[data-content-phase="active"] [data-composer-seat]';
-const READABLE = '[data-composer-card], '+COMPOSER+', [data-chat-flow-kind="user"] [class*="_bubble"], .tx-cu-user-bubble, [data-chat-flow-kind="assistant-step"], [data-chat-flow-kind] pre, [data-chat-flow-kind] table, [data-message-attachments]';
+const READABLE = '[data-composer-card], .omd-glyph-caption, '+COMPOSER+', [data-message-bubble], [data-chat-flow-kind="user"] [class*="_bubble"], .tx-cu-user-bubble, [data-chat-flow-kind="assistant-step"], [data-chat-flow-kind] pre, [data-chat-flow-kind] table, [data-message-attachments]';
 const FLOATING = '[class*="_headline"], [class*="_heroWorkspaceRow"]';
 // Grid tracks retain their normal width in fullscreen, and floating hosts can
 // be zero-sized. Only the actual docked/floating surfaces describe coverage.
@@ -38,6 +39,7 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
   const scene = createCharacterScene();
   const characterIcons = createCharacterIcons();
   const chrome = createCharacterChrome(), opaque = createAttributeMarkers('data-glyph-opaque');
+  const toggles = createAttributeMarkers('data-glyph-control');
   const labelMask = document.createElement('canvas');
   let labelMaskKey, labelMaskRect;
   const trails = [];
@@ -60,7 +62,26 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     if(bursts.length>4)bursts.shift();
     nextUltraWave=now+ULTRA_INTERVAL;
   }
-  const still = () => reduced || motion.matches;
+  let pausedAt, ambientTimer, hoverTarget, suspended = 0;
+  const still = () => reduced || motion.matches || pausedAt !== undefined;
+  function syncReading() {
+    const editor = document.activeElement?.closest('[data-composer-input]');
+    const selection = document.getSelection();
+    const node = selection?.anchorNode;
+    const anchor = node?.nodeType === 1 ? node : node?.parentElement;
+    const reading = Boolean(editor && (editor.value ?? editor.textContent)?.trim()
+      || selection && !selection.isCollapsed && anchor?.closest('[data-chat-flow-kind]'));
+    if (reading === (pausedAt !== undefined)) return;
+    const now = performance.now();
+    if (reading) {
+      pausedAt = now;
+      rings.length = bursts.length = trails.length = clickWaves.length = 0;
+    } else {
+      suspended += now - pausedAt;
+      pausedAt = undefined;
+    }
+    invalidate();
+  }
   function visible(el) {
     let value = measurements?.get(el);
     if (value?.excluded) return null;
@@ -123,56 +144,43 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     return item;
   }
   function measureFloatingLabels() {
-    const text = [], icons = [];
+    const parts = [];
     for (const el of candidates(FLOATING)) {
       if (!visible(el)) continue;
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       for (let node=walker.nextNode(); node; node=walker.nextNode()) {
         if (!node.textContent.trim() || node.parentElement.closest('svg')) continue;
-        const style = getComputedStyle(node.parentElement);
         const range = document.createRange(); range.selectNodeContents(node);
-        const add = (value, r) => text.push({value, x:r.left, y:r.top, width:r.width, height:r.height, font:style.font, spacing:style.letterSpacing});
-        const rects = [...range.getClientRects()];
-        if (rects.length===1) add(node.textContent,rects[0]);
-        else {
-          // Preserve wrapped labels without guessing their line breaks.
-          let offset=0;
-          for (const char of node.textContent) {
-            range.setStart(node,offset); range.setEnd(node,offset+char.length); offset+=char.length;
-            if (char.trim()) add(char,range.getBoundingClientRect());
-          }
+        for (const r of range.getClientRects()) {
+          if (r.width && r.height) parts.push({x:r.left, y:r.top, width:r.width, height:r.height});
         }
       }
       for (const svg of el.querySelectorAll('svg')) {
         const r=visible(svg);
-        if (r) icons.push({x:r.left,y:r.top,width:r.width,height:r.height});
+        if (r) parts.push({x:r.left,y:r.top,width:r.width,height:r.height,icon:true});
       }
     }
-    const key=JSON.stringify([text,icons]);
+    const dpr=Math.min(devicePixelRatio||1,2);
+    const key=JSON.stringify([dpr,parts]);
     if (key===labelMaskKey) return;
     labelMaskKey=key;
-    const parts=[...text,...icons];
     if (!parts.length) {labelMaskRect=null;return;}
     const left=Math.floor(Math.min(...parts.map(r=>r.x))-8),top=Math.floor(Math.min(...parts.map(r=>r.y))-8);
     const right=Math.ceil(Math.max(...parts.map(r=>r.x+r.width))+8),bottom=Math.ceil(Math.max(...parts.map(r=>r.y+r.height))+8);
-    const dpr=Math.min(devicePixelRatio||1,2);
     labelMask.width=Math.ceil((right-left)*dpr); labelMask.height=Math.ceil((bottom-top)*dpr);
     labelMaskRect={left,top,width:right-left,height:bottom-top};
     const mask=labelMask.getContext('2d');
+    if (!mask) { labelMaskRect=null; return; }
     mask.setTransform(dpr,0,0,dpr,-left*dpr,-top*dpr);
-    mask.fillStyle=mask.strokeStyle=mask.shadowColor='#fff';
-    mask.shadowBlur=4*dpr; mask.lineWidth=2; mask.lineJoin='round';
-    for (const part of text) {
-      mask.font=part.font; mask.letterSpacing=part.spacing==='normal'?'0px':part.spacing;
-      const metrics=mask.measureText(part.value);
-      const ascent=metrics.fontBoundingBoxAscent??metrics.actualBoundingBoxAscent;
-      const descent=metrics.fontBoundingBoxDescent??metrics.actualBoundingBoxDescent;
-      const baseline=part.y+(part.height-ascent-descent)/2+ascent;
-      mask.strokeText(part.value,part.x,baseline); mask.fillText(part.value,part.x,baseline);
-    }
-    // Icons need only a small feathered clearing, never the button's hit area.
-    for (const r of icons) {
-      mask.beginPath(); mask.roundRect(r.x+2,r.y+2,Math.max(1,r.width-4),Math.max(1,r.height-4),3); mask.fill();
+    mask.fillStyle=mask.shadowColor='#fff';
+    mask.shadowBlur=6*dpr;
+    // Reserve each text fragment, including spaces. At close zoom the dark
+    // portions of the whale otherwise read as punctuation inside the title.
+    for (const r of parts) {
+      const pad=r.icon ? -1 : 3;
+      mask.beginPath();
+      mask.roundRect(r.x-pad,r.y-pad,Math.max(1,r.width+2*pad),Math.max(1,r.height+2*pad),6);
+      mask.fill();
     }
   }
   function measure() {
@@ -227,7 +235,7 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     }
     // Compact tooltips have only enough room for their label/shortcut. They
     // still mask the background, but a character frame would cross the text.
-    boxes=candidates(BOX).filter(el=>el.getAttribute('role')!=='tooltip').map(el=>({el,r:visible(el),composer:el.hasAttribute('data-composer-card'),selected:el.getAttribute('aria-selected')==='true'})).filter(v=>v.r);
+    boxes=candidates(BOX).filter(el=>el.getAttribute('role')!=='tooltip'&&!el.matches(HOVER)).map(el=>({el,r:visible(el),composer:el.hasAttribute('data-composer-card'),selected:el.getAttribute('aria-selected')==='true'})).filter(v=>v.r);
     controls=[];ranges=[];const currentControls=new Set();
     for(const el of candidates(CONTROL)) {
       if(el.namespaceURI!=='http://www.w3.org/1999/xhtml')continue;
@@ -248,7 +256,7 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
           r=visible(field)||r;
       }
       // Native controls keep their hit areas; only their visual primitives disappear.
-      if(toggle||range) { marked.add(el);currentControls.add(el); }
+      if(toggle||range) currentControls.add(el);
       const value={el,r,inline:hiddenToggle,toggle,role:role||type,checked:el.checked||el.getAttribute('aria-checked')==='true',mixed:el.indeterminate||el.getAttribute('aria-checked')==='mixed',disabled:el.disabled||el.getAttribute('aria-disabled')==='true'};
       if(range) {
         const effort=el.closest('.omd-effort-control');
@@ -281,16 +289,18 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     // Interleaving them forced a full transcript layout for each visible icon.
     measurements = excludedContent = undefined;
     opaque.update(solid);
-    for(const el of currentControls)if(!el.hasAttribute('data-glyph-control'))el.setAttribute('data-glyph-control','');
     for(const {el,item,r} of iconUpdates)characterIcons.mount(el,item,r);
-    for(const el of marked) if(!el.isConnected||el.hasAttribute('data-glyph-icon')&&!current.has(el)||el.hasAttribute('data-glyph-control')&&!currentControls.has(el)) {
-      characterIcons.remove(el);el.removeAttribute('data-glyph-control');marked.delete(el);
+    for(const el of marked) if(!el.isConnected||!current.has(el)) {
+      characterIcons.remove(el);marked.delete(el);
     }
     chrome.prepare([
       ...boxes,...controls,...ranges,
       ...brands.filter(v=>v.small),
       ...rings.map(v=>({el:v.el,r:visible(v.el)})).filter(v=>v.r),
     ]);
+    // A local canvas can be unavailable even while the scene canvas works.
+    // Hide a native toggle only once its replacement can actually be painted.
+    toggles.update(new Map([...currentControls].filter(el => chrome.context(el)).map(el => [el, ''])));
     own(conversation);
     occluded=createOcclusionIndex([
       ...obstacles.map(r=>{const pad=r.pad??10;return {left:r.left-pad,top:r.top-pad,right:r.right+pad,bottom:r.bottom+pad};}),
@@ -356,13 +366,17 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     const quiet=still();if(!quiet&&!dirty&&now-last<32){wake();return;}last=now;
     if(dirty)measure();
     paintContext=undefined;
-    const time=quiet?0:now/1000;g.clearRect(0,0,width,height);
+    // Freeze the current pose during text selection and editing. Geometry
+    // changes still repaint without advancing the animation clock.
+    const sceneTime = Math.max(0, (pausedAt ?? now) - suspended);
+    const time = reduced || motion.matches ? 0 : sceneTime / 1000;
+    g.clearRect(0,0,width,height);
     if(!quiet&&ultraMode&&ultraAnchor?.isConnected&&now>=nextUltraWave){
       emitUltra(ultraAnchor,now);
     }
     const raster=scene.begin(fieldRect,width,height,occluded);
     while(trails.length&&now-trails[0].time>900)trails.shift();
-    paintField(fieldRect,now,scene.write,accent,quiet,raster);
+    paintField(fieldRect,sceneTime,scene.write,accent,reduced || motion.matches,raster);
     for(const v of brands)if(!v.small)whale({...v,raster},time,scene.write,accent,muted,pointer);
     for(let i=bursts.length-1;i>=0;i--){
       const burst=bursts[i];
@@ -378,8 +392,7 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     clip=fieldRect;own(conversation);artwork=true;
     scene.paint(now,trails,quiet,glyph,accent,water);
     artwork=false;
-    // Let the scene run behind hero labels, clearing only their letterforms
-    // with a soft edge instead of punching rectangular holes in the water.
+    // Only measured lines and icons mask the water.
     if(labelMaskRect) {
       const r=labelMaskRect;
       g.save();g.globalAlpha=1;g.globalCompositeOperation='destination-out';
@@ -400,9 +413,18 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     if(!quiet){
       for(let i=rings.length-1;i>=0;i--){const ring=rings[i],age=(now-ring.time)/650;if(age>=1||!ring.el.isConnected){rings.splice(i,1);continue;}if(!bind(ring))continue;const r=ring.el.getBoundingClientRect(),radius=6+age*46;for(let k=0;k<16;k++){const a=k/16*Math.PI*2;glyph(age<.4?'+':'·',r.left+ring.dx+Math.cos(a)*radius,r.top+ring.dy+Math.sin(a)*radius,accent,(1-age)*.7,9);}}
     }
-    if(!quiet||animating)wake();
+    const interactive = animating || trails.length || rings.length || bursts.length || clickWaves.length || ultraMode;
+    if (animating || !quiet && (interactive || brands.some(v => !v.small && !v.ambient))) wake();
+    else if (!quiet && frame === undefined) ambientTimer = setTimeout(wake, 80);
   }
-  function wake(){if(!stopped&&!document.hidden&&frame===undefined)frame=requestAnimationFrame(draw);}
+  function wake() {
+    if (ambientTimer !== undefined) { clearTimeout(ambientTimer); ambientTimer = undefined; }
+    if (!stopped && !document.hidden && frame === undefined) frame = requestAnimationFrame(draw);
+  }
+  function cancel() {
+    clearTimeout(ambientTimer); cancelAnimationFrame(frame);
+    frame = ambientTimer = undefined;
+  }
   function invalidate(){dirty=true;wake();}
   function effortChanged(event){
     const input=event.target;
@@ -415,8 +437,19 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     }
     effortPeak=peak;invalidate();
   }
-  const move=e=>{pointer.x=e.clientX;pointer.y=e.clientY;const now=performance.now(),last=trails.at(-1);if(!still()&&(!last||now-last.time>48)){trails.push({x:pointer.x,y:pointer.y,time:now});if(trails.length>8)trails.shift();}wake();};
-  const leave=()=>{pointer.x=pointer.y=-1000;wake();};
+  const move = event => {
+    const target = event.target.closest?.(CONTROL);
+    pointer.x = event.clientX; pointer.y = event.clientY;
+    if (still() && hoverTarget === target) return;
+    hoverTarget = target;
+    const now = performance.now(), last = trails.at(-1);
+    if (!still() && (!last || now - last.time > 48)) {
+      trails.push({ x:pointer.x, y:pointer.y, time:now });
+      if (trails.length > 8) trails.shift();
+    }
+    wake();
+  };
+  const leave = () => { hoverTarget = null; pointer.x = pointer.y = -1000; wake(); };
   const click=e=>{
     if(e.button!==0||e.target.closest?.(EXTERNAL))return;
     if(!still()){
@@ -427,7 +460,7 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
     }
     invalidate();
   };
-  const visibility=()=>{if(document.hidden){cancelAnimationFrame(frame);frame=undefined;rings.length=bursts.length=trails.length=clickWaves.length=0;}else invalidate();};
+  const visibility=()=>{if(document.hidden){cancel();rings.length=bursts.length=trails.length=clickWaves.length=0;}else invalidate();};
   const decoration=node=>node.nodeType===1&&node.matches('.omd-glyph-canvas,.omd-glyph-chrome,.omd-glyph-caption,[data-glyph-content]');
   const motionStarted=event=>{
     const el=event.target;
@@ -440,14 +473,22 @@ export function mountGlyphRenderer(canvas, { reduced = false } = {}) {
   const observer=new MutationObserver(records=>{
     // Our canvases and SVG glyph groups do not change native layout. Do not
     // feed their insertion/removal back into another whole-document measure.
-    const relevant=records.filter(record=>!decoration(record.target)&&!record.target.parentElement?.closest('[data-glyph-content]')
+    // Text edits inside the composer cannot introduce a decoration. Card size
+    // changes arrive through ResizeObserver, including when a line wraps.
+    const editing = record => (record.type === 'characterData' || record.type === 'childList'
+      && [...record.addedNodes, ...record.removedNodes].every(node => node.nodeType === 3))
+      && (record.target.parentElement?.closest('[data-composer-input]') || record.target.matches?.('[data-composer-input]'));
+    if (pausedAt !== undefined || document.activeElement?.matches('[data-composer-input]')) syncReading();
+    const relevant=records.filter(record=>!decoration(record.target)&&!editing(record)&&!record.target.parentElement?.closest('[data-glyph-content]')
       &&(record.type!=='childList'||![...record.addedNodes,...record.removedNodes].every(decoration)));
     if(relevant.length){if(relevant.some(r=>r.type!=='characterData'))candidateCache.clear();invalidate();}
   });
-  observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','style','aria-hidden','aria-selected','aria-expanded','aria-checked','aria-valuenow','data-content-phase','data-effort-value','data-effort-max','data-omd-surface','data-omd-nav-part','data-sidebar-collapsed','data-rightbar-fullscreen','data-sidebar-right-panel','data-sidebar-right-open','data-dockkit-host','data-dockkit-pane','data-dockkit-float','data-dockkit-empty','disabled','checked','open','hidden']});
+  observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','style','aria-hidden','aria-selected','aria-expanded','aria-checked','aria-valuenow','data-content-phase','data-message-bubble','data-effort-value','data-effort-max','data-omd-surface','data-omd-nav-part','data-sidebar-collapsed','data-rightbar-fullscreen','data-sidebar-right-panel','data-sidebar-right-open','data-dockkit-host','data-dockkit-pane','data-dockkit-float','data-dockkit-empty','disabled','checked','open','hidden']});
   observer.observe(root,{attributes:true,attributeFilter:['data-appearance','data-omd-palette','data-omd-custom','data-fullscreen','data-platform','style','class']});
-  const listeners=[['scroll',invalidate,true],['transitionrun',motionStarted,true],['animationstart',motionStarted,true],['transitionend',invalidate,true],['transitioncancel',invalidate,true],['animationend',invalidate,true],['animationcancel',invalidate,true],['pointermove',move,{passive:true}],['pointerdown',click,true],['pointerleave',leave],['focusin',invalidate],['focusout',invalidate],['visibilitychange',visibility],['input',effortChanged,true],['change',invalidate,true]];
+  const listeners=[
+    ['selectionchange',syncReading], ['focusin',syncReading], ['focusout',syncReading], ['input',syncReading,true],
+    ['scroll',invalidate,true],['transitionrun',motionStarted,true],['animationstart',motionStarted,true],['transitionend',invalidate,true],['transitioncancel',invalidate,true],['animationend',invalidate,true],['animationcancel',invalidate,true],['pointermove',move,{passive:true}],['pointerdown',click,true],['pointerleave',leave],['focusin',invalidate],['focusout',invalidate],['visibilitychange',visibility],['input',effortChanged,true],['change',invalidate,true]];
   for(const args of listeners)document.addEventListener(...args);
-  window.addEventListener('resize',invalidate);motion.addEventListener('change',invalidate);wake();
-  return()=>{stopped=true;cancelAnimationFrame(frame);observer.disconnect();resizeObserver.disconnect();candidateCache.clear();moving.clear();characterIcons.clear();chrome.dispose();opaque.dispose();window.removeEventListener('resize',invalidate);motion.removeEventListener('change',invalidate);for(const args of listeners)document.removeEventListener(...args);for(const el of marked){el.removeAttribute('data-glyph-icon');el.removeAttribute('data-glyph-control');}cache.clear();background.clearRect(0,0,canvas.width,canvas.height);};
+  window.addEventListener('resize',invalidate);motion.addEventListener('change',invalidate);syncReading();wake();
+  return()=>{stopped=true;cancel();observer.disconnect();resizeObserver.disconnect();candidateCache.clear();moving.clear();characterIcons.clear();chrome.dispose();opaque.dispose();toggles.dispose();window.removeEventListener('resize',invalidate);motion.removeEventListener('change',invalidate);for(const args of listeners)document.removeEventListener(...args);marked.clear();cache.clear();background.clearRect(0,0,canvas.width,canvas.height);};
 }

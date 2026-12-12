@@ -28,8 +28,8 @@ export function CallsSection({ sessionId, visible, range, period, params }) {
   };
   const t = d?.totals || {}, f = d?.filters || {};
   const pages = d ? Math.max(1, Math.ceil((d.activityTotal || 0) / SIZE)) : 1;
-  const models = (f.models || []).filter(m => !filter.provider || m.provider === filter.provider);
-  const active = Object.entries(filter).filter(([key, v]) => v && v !== 'all' && key !== 'query').length;
+  const models = new Set((f.models || []).filter(m => !filter.provider || m.provider === filter.provider).map(m => m.model));
+  const active = Object.keys(blank).some(key => filter[key] !== blank[key]);
 
   return <div className="omc-section">
     <p className="omc-footnote">这里记录模型调用结果；摘要等产物是否通过校验，请看后台日志。本地图片预检单列为恢复事件，不计作上游调用失败。</p>
@@ -37,9 +37,9 @@ export function CallsSection({ sessionId, visible, range, period, params }) {
       <Search value={filter.query} onChange={query => set({ query })} placeholder="搜索模型、类型或错误"/>
       <Select label="类型" value={filter.kind} onChange={kind => set({ kind })} options={[['', '全部类型'], ...(f.kinds || []).map(x => [x, kindLabel(x)])]}/>
       <Select label="提供方" value={filter.provider} onChange={provider => set({ provider, model: '' })} options={[['', '全部提供方'], ...(f.providers || []).map(x => [x, x])]}/>
-      <Select label="模型" value={filter.model} onChange={model => set({ model })} options={[['', '全部模型'], ...models.map(m => [m.model, m.model])]}/>
+      <Select label="模型" value={filter.model} onChange={model => set({ model })} options={[['', '全部模型'], ...Array.from(models, model => [model, model])]}/>
       <Select label="状态" value={filter.status} onChange={status => set({ status })} options={[['all', '全部状态'], ['error', '失败'], ['cancelled', '已取消']]}/>
-      {active > 0 && <Button onClick={() => set(blank)}>清除筛选</Button>}
+      {active && <Button onClick={() => set(blank)}>清除筛选</Button>}
       <Button onClick={() => setPricesOpen(true)}>API 价格</Button>
     </div>
     <div className="omc-summary-line">
@@ -50,7 +50,7 @@ export function CallsSection({ sessionId, visible, range, period, params }) {
     <Alert action={<Button icon="refresh" onClick={refresh}>重试</Button>}>{error}</Alert>
     <Card flush>
       <Table loading={!d} rows={d?.activity || []} rowKey={row => row.id} expanded={expanded} onRow={(row, key) => setExpanded(expanded === key ? null : key)}
-        empty={<Empty icon="calls" title={active || filter.query ? '没有匹配的调用' : '还没有调用记录'}/>}
+        empty={<Empty icon="calls" title={active ? '没有匹配的调用' : '还没有调用记录'}/>}
         columns={[
           { key: 'at', title: '时间', render: r => <span className="omc-mono">{clock(r.at)}</span> },
           { key: 'kind', title: '类型', render: r => <Tag tone={toneOf(r.kind)}>{kindLabel(r.kind)}</Tag> },

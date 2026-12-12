@@ -7,7 +7,22 @@ export const CODEGRAPH_GUIDE = `## Code navigation
 The current project is indexed automatically; a first query may wait for preparation. Use mcp__codegraph__codegraph_explore for symbol/call-path questions, mcp__codegraph__codegraph_search for search, and mcp__codegraph__codegraph_files to locate files when declared. codegraph_index refreshes or rebuilds the project's .codegraph index; no global CLI setup is needed. Relative projectPath defaults to the session directory. If indexing or a query fails, report the error and use ordinary file/search tools. Saved symbols do not replace current-file reads before editing.`;
 export const CODEGRAPH_DISABLED_GUIDE = '## Code navigation\nCodeGraph is disabled in component settings. Use the ordinary file and search tools. Do not start or query CodeGraph unless the user enables it.';
 
-const exploreRead = 'For read-only questions, use the displayed symbols without reopening them. Before modifying source, follow the read requirements of the file tool you will use; indexed symbols are not an exact current file snapshot.';
+const exploreRead = 'Use the displayed symbols when they answer the question. Before modifying source, follow the read requirements of the file tool. Indexed symbols are not an exact current file snapshot.';
+
+export function codegraphDescription(tool) {
+  if (tool.name === 'codegraph_explore') return 'Explore source symbols and call paths by question, symbol or file. ' + exploreRead;
+  const fields = tool.inputSchema?.properties;
+  if (tool.name !== 'codegraph_node' || !fields?.symbol || !fields.file) return tool.description;
+  return [
+    'Inspect one indexed symbol and its callers or callees. Pass `file` to narrow ambiguous matches.',
+    fields.line && 'Use `line` to select a definition.',
+    fields.includeCode && 'Set `includeCode` for its body.',
+    'Pass `file` alone for source and dependents.',
+    fields.symbolsOnly && 'Set `symbolsOnly` for an outline.',
+    'Read the current file before editing. Indexed source can be stale.',
+  ].filter(Boolean).join(' ');
+}
+
 // Replace only the known upstream advisory lines, never text inside a source block.
 export function exploreResult(result) {
   if (result?.isError || !Array.isArray(result?.content)) return result;
@@ -63,7 +78,7 @@ export async function apply(ctx) {
         const parameters = { ...tool.inputSchema, required: (tool.inputSchema.required || []).filter(key => key !== 'projectPath') };
         const definition = createMcpToolDefinition(ctx, {
           name: `mcp__codegraph__${tool.name}`, rawName: tool.name,
-          description: tool.name === 'codegraph_explore' ? 'Explore relevant source symbols and their call paths by question, symbol or filename. ' + exploreRead : tool.description, inputSchema: parameters, outputSchema: tool.outputSchema,
+          description: codegraphDescription(tool), inputSchema: parameters, outputSchema: tool.outputSchema,
           async call(args, { agent, signal }) {
             const result = await runtime.call(tool.name, args, { cwd: currentDirectory(ctx, agent.session), signal,
               sessionKey: ctx.omd.optimization?.graphScope(agent) ?? agent.session.id });

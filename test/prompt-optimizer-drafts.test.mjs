@@ -11,7 +11,7 @@ import { sendJson } from '../src/http.mjs';
 import { DraftOptimizer, createOptimizerPreferences, requestOptimization } from '../src/client/prompt-optimizer-state.mjs';
 
 const require = createRequire(import.meta.url);
-const source = await readFile(new URL('../vendor/dsh/ui-conversation/lib/client.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../.cache/dsh-inputs/ui-conversation/lib/client.js', import.meta.url), 'utf8');
 // Exercise the shipped editor, submit machine and failure restoration. Only
 // the observable store and unused view services are supplied by this harness.
 let native;

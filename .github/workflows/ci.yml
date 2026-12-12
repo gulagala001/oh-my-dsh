@@ -47,14 +47,15 @@ jobs:
           import { appendFileSync } from 'node:fs';
           const changed = process.env.BASE_SHA
             ? execFileSync('git', ['diff', '--name-only', process.env.BASE_SHA, 'HEAD'], { encoding: 'utf8' }).split('\n') : [];
-          const relevant = /^(?:src\/client\/|plugins\/glyph-theme\/src\/|vendor\/dsh(?:\/|\.json)|scripts\/(?:chat-style-adapter|build-host)\.mjs|test\/process-header-layout\.test\.mjs|pnpm-lock\.yaml|\.github\/workflows\/ci\.yml)/;
-          appendFileSync(process.env.GITHUB_OUTPUT, `run=${process.env.FORCE_LAYOUT === 'true' || changed.some(file => relevant.test(file))}\n`);
+          const browser = new Set(JSON.parse(execFileSync(process.execPath, ['scripts/test-ci.mjs', 'list', 'browser'])));
+          const relevant = /^(?:src\/client\/|plugins\/glyph-theme\/src\/|vendor\/dsh(?:\/|\.json)|scripts\/(?:chat-style-adapter|build-host|host-inputs|prepare-host-sdk|host-factory-imports)\.mjs|test\/fixtures\/browser\.mjs|pnpm-lock\.yaml|\.github\/workflows\/ci\.yml)/;
+          appendFileSync(process.env.GITHUB_OUTPUT, `run=${process.env.FORCE_LAYOUT === 'true' || changed.some(file => browser.has(file) || relevant.test(file))}\n`);
           NODE
-      - name: Native process header layout
+      - name: Browser layout, appearance and plugin lifecycle
         if: steps.layout.outputs.run == 'true'
         run: |
           pnpm exec playwright install --with-deps chromium
-          node --test test/process-header-layout.test.mjs
+          node scripts/test-ci.mjs run browser --built
       - name: Verify rebuilt client and actual OpenCU package delivery
         run: |
           node --input-type=module - <<'NODE'
@@ -65,9 +66,9 @@ jobs:
           import { nativePackageModes } from './scripts/native-package-modes.mjs';
           const root = mkdtempSync(join(process.env.RUNNER_TEMP, 'omd-delivery-'));
           appendFileSync(process.env.GITHUB_ENV, `OMD_DELIVERY_ROOT=${root}\n`);
-          const packed = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', root], { encoding: 'utf8' }));
-          if (packed.length !== 1) throw Error('Expected exactly one final OMD archive');
-          const archive = join(root, packed[0].filename);
+          import { unpackReport } from './scripts/npm-pack.mjs';
+          const packed = unpackReport(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', root], { encoding: 'utf8' }));
+          const archive = join(root, packed.filename);
           const sha256 = file => createHash('sha256').update(readFileSync(file)).digest('hex');
           const rawSha256 = sha256(archive);
           await nativePackageModes(archive);

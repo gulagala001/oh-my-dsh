@@ -1,5 +1,5 @@
 import { configRevision, checkRevision, fileRevision } from './edit-revision.mjs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorText, fail, tilde, writeAtomic } from './common.mjs';
 import { observeNativeMcp } from './mcp-lifecycle.mjs';
@@ -22,12 +22,12 @@ export function normalizeServer(name, raw) {
   const transport = type === 'stdio' ? 'stdio' : ['http', 'streamable-http', 'streamableHttp'].includes(type) ? 'streamable-http' : type === 'sse' ? 'sse' : null;
   if (!transport) fail('invalid-transport', `Unknown transport ${type}`, { name, type: String(type) });
   const server = { name, transport, enabled: raw.disabled !== true,
-    disabledTools: Array.isArray(raw.disabledTools) ? raw.disabledTools.filter(item => typeof item === 'string') : [],
+    disabledTools: Array.isArray(raw.disabledTools) ? [...new Set(raw.disabledTools.filter(item => typeof item === 'string'))] : [],
     timeoutMs: Number.isFinite(raw.timeout) && raw.timeout > 0 ? raw.timeout : undefined };
   if (transport === 'stdio') {
     if (typeof raw.command !== 'string' || !raw.command.trim()) fail('command-required', `Server ${name} needs a command`, { name });
     if (raw.args !== undefined && (!Array.isArray(raw.args) || raw.args.some(item => typeof item !== 'string'))) fail('invalid-server', 'args must be a list of text values', { name });
-    Object.assign(server, { command: raw.command.trim(), args: raw.args ?? [], env: strings(raw.env, 'env') ?? {}, cwd: typeof raw.cwd === 'string' ? raw.cwd : '' });
+    Object.assign(server, { command: raw.command.trim(), args: [...(raw.args ?? [])], env: strings(raw.env, 'env') ?? {}, cwd: typeof raw.cwd === 'string' ? raw.cwd : '' });
   } else {
     if (typeof raw.url !== 'string' || !/^https?:\/\//i.test(raw.url.trim())) fail('url-required', `Server ${name} needs an http(s) URL`, { name });
     Object.assign(server, { url: raw.url.trim(), headers: strings(raw.headers, 'headers') ?? {} });
@@ -55,7 +55,7 @@ const clientConfig = server => ({
     ? { transport: 'stdio', command: server.command, args: server.args, env: server.env, cwd: server.cwd }
     : { transport: server.transport, url: server.url, headers: server.headers },
 });
-const launchKey = server => JSON.stringify(clientConfig(server));
+const launchKey = server => configRevision(clientConfig(server));
 
 /** MCP servers from `$DSH_HOME/mcp.json`, each running as a native dsh-mcp-client instance. */
 export class Mcp {
@@ -65,8 +65,8 @@ export class Mcp {
     this.cacheFile = join(homes.dsh, 'dsh-extensions', 'mcp-tools.json');
     this.records = new Map(); this.servers = new Map(); this.toolCache = new Map(); this.restrictions = new Map();
     // Outlive an unloaded manager until its old transport acknowledges closure.
-    this.quarantines = (ctx.root ?? ctx)[CLEANUP] ??= new Map();
-    this.fileError = null; this.mtime = undefined; this.queue = Promise.resolve();
+    this.quarantines = ((ctx[Symbol.for('cordis.root')] ?? ctx.root) ?? ctx)[CLEANUP] ??= new Map();
+    this.fileError = null; this.fileStamp = undefined; this.queue = Promise.resolve();
     ctx.effect(() => () => this.close());
   }
   async start() {
@@ -95,11 +95,11 @@ export class Mcp {
   sync({ force = false } = {}) {
     return this.serial(async () => {
       if (this.closed) return;
-      const mtime = await stat(this.file).then(info => info.mtimeMs, () => null);
-      if (!force && mtime === this.mtime) return;
-      this.mtime = mtime;
       const next = new Map();
+      let stamp;
       try {
+        stamp = await fileRevision(this.file);
+        if (!force && !this.fileError && stamp === this.fileStamp) return;
         const document = await this.readDocument();
         for (const [name, raw] of Object.entries(document.mcpServers)) {
           try { next.set(name, normalizeServer(name, raw)); }
@@ -115,11 +115,12 @@ export class Mcp {
       }
       for (const server of next.values()) if (!server.invalid && server.enabled && !this.records.has(server.name)) this.launch(server);
       this.applyRestriction();
+      this.fileStamp = stamp;
     });
   }
   conflict(name) {
     const tools = this.ctx.get('tools');
-    return tools?.schemas().some(schema => schema.name.startsWith(prefix(name))) ?? false;
+    return visibleDefinitions(tools).some(schema => schema.name.startsWith(prefix(name)));
   }
   launch(server) {
     if (this.closed) return;
@@ -205,21 +206,40 @@ export class Mcp {
     if (this.cacheTimer) await this.saveToolCache();
     else await this.cacheWrite;
   }
-  visibleTools(name) {
-    const schemas = this.ctx.get('tools')?.schemas() ?? [];
-    return schemas.filter(schema => schema.name.startsWith(prefix(name)))
-      .map(schema => ({ name: schema.name.slice(prefix(name).length), description: schema.description ?? '' }));
+  // A registry projection can clone every parameter schema. Resolve it
+  // once for a whole observation, without carrying it across awaits.
+  toolGroups(names) {
+    const groups = new Map();
+    for (const name of names) if (name) groups.set(name, []);
+    if (!groups.size) return groups;
+    const schemas = visibleDefinitions(this.ctx.get('tools'));
+    for (const { name, description } of schemas) {
+      if (!name.startsWith('mcp__')) continue;
+      // A legal server name can itself contain "__". Preserve all prefix
+      // matches, including overlapping underscores in the delimiter.
+      for (let at = name.indexOf('__', 5); at !== -1; at = name.indexOf('__', at + 1)) {
+        groups.get(name.slice(5, at))?.push({ name: name.slice(at + 2), description: description ?? '' });
+      }
+    }
+    return groups;
   }
+  visibleTools(name) { return this.toolGroups([name]).get(name) ?? []; }
   /** Preserve descriptions for disconnected servers; live tools come from the host. */
   observeTools() {
     if (this.closed) return;
     let changed = false;
-    for (const [name, record] of this.records) {
-      if (record.status !== 'connected') continue;
-      const visible = this.visibleTools(name), hidden = new Set(this.servers.get(name)?.disabledTools ?? []);
-      const known = (this.toolCache.get(name) ?? []).filter(tool => hidden.has(tool.name) && !visible.some(item => item.name === tool.name));
-      const next = [...visible, ...known].sort((a, b) => a.name.localeCompare(b.name));
-      if (JSON.stringify(next) !== JSON.stringify(this.toolCache.get(name))) { this.toolCache.set(name, next); changed = true; }
+    const groups = this.toolGroups([...this.records].filter(([, record]) => record.status === 'connected').map(([name]) => name));
+    for (const [name, visible] of groups) {
+      const previous = this.toolCache.get(name);
+      const hidden = new Set(this.servers.get(name)?.disabledTools);
+      if (hidden.size) {
+        for (const tool of visible) hidden.delete(tool.name);
+        for (const tool of previous ?? []) if (hidden.has(tool.name)) visible.push(tool);
+      }
+      visible.sort((a, b) => a.name.localeCompare(b.name));
+      if (previous?.length === visible.length && previous.every((tool, i) => tool.name === visible[i].name && tool.description === visible[i].description)) continue;
+      this.toolCache.set(name, visible);
+      changed = true;
     }
     if (changed) {
       clearTimeout(this.cacheTimer);
@@ -235,7 +255,7 @@ export class Mcp {
   }
   /** Switched-off tools that are registered now; DSH rejects restrictions naming unknown tools. */
   denied() {
-    const known = new Set((this.ctx.get('tools')?.schemas() ?? []).map(schema => schema.name));
+    const known = new Set((visibleDefinitions(this.ctx.get('tools'))).map(schema => schema.name));
     const deny = [];
     for (const server of this.servers.values()) {
       const record = this.records.get(server.name);
@@ -275,24 +295,32 @@ export class Mcp {
     const rows = (await manager.listPlugins()).filter(row => row.moduleName === MCP_MODULE);
     let configs = [];
     try { configs = this.ctx.get('configEditor')?.configuration() ?? []; } catch {}
-    return rows.map(row => {
-      const found = configs.find(item => item.entry?.options?.id === row.patchId);
+    const byId = new Map();
+    for (const item of configs) {
+      const id = item.entry?.options?.id;
+      if (!byId.has(id)) byId.set(id, item);
+    }
+    const entries = rows.map(row => {
+      const found = byId.get(row.patchId);
       const config = found ? { ...found.inherited, ...found.override } : {};
       const name = typeof config.serverName === 'string' ? config.serverName : null;
       return { entryId: row.entryId, id: row.patchId ?? row.entryId, name, transport: config.transport ?? null,
         target: config.transport === 'stdio' ? [config.command, ...config.args ?? []].filter(Boolean).join(' ') : config.url ?? null,
-        enabled: row.enabled, phase: row.fiberPhase, readOnly: !!row.readOnlyReason, tools: name ? this.visibleTools(name) : [] };
+        enabled: row.enabled, phase: row.fiberPhase, readOnly: !!row.readOnlyReason };
     });
+    const groups = this.toolGroups(entries.map(row => row.name));
+    return entries.map(row => ({ ...row, tools: groups.get(row.name) ?? [] }));
   }
   async list() {
     await this.sync();
     const configured = new Map(this.servers);
     for (const [name, record] of this.records) if (!configured.has(name) && record.server) configured.set(name, { ...record.server, enabled: false });
+    const groups = this.toolGroups([...configured.keys()].filter(name => this.records.get(name)?.status === 'connected'));
     const servers = [...configured.values()].map(server => {
       const record = this.records.get(server.name);
       const status = record?.status === 'cleanup-failed' || record?.status === 'stopping' ? record.status
         : server.invalid ? 'invalid' : !server.enabled ? 'disabled' : record?.status ?? 'starting';
-      const visible = record?.status === 'connected' ? this.visibleTools(server.name) : [];
+      const visible = groups.get(server.name) ?? [];
       const hidden = new Set(server.disabledTools);
       const known = new Map((this.toolCache.get(server.name) ?? []).map(tool => [tool.name, tool]));
       for (const tool of visible) known.set(tool.name, tool);
@@ -390,5 +418,15 @@ export class Mcp {
     const manager = this.ctx.get('pluginManager');
     if (!manager) fail('plugin-manager-unavailable', 'The DSH plugin manager is not available', {}, 503);
     return manager.setPluginEnabled(entryId, enabled === true);
+  }
+}
+
+// Registry setup and teardown also emit tools/change before a root exists.
+function visibleDefinitions(tools) {
+  if (!tools) return [];
+  try { return tools.getAll ? tools.getAll() : tools.schemas(); }
+  catch (error) {
+    if (error.code === 'TOOL_REGISTRY_UNAVAILABLE' || error.name === 'ToolRegistryUnavailableError') return [];
+    throw error;
   }
 }

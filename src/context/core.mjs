@@ -1,3 +1,4 @@
+import { textBoundary } from '../text-boundary.mjs';
 import { estimateText } from '../metering/estimate.mjs';
 import { sourceName } from '../message-source.mjs';
 import { isTaskInjection, summaryMessageReader, withoutTodo, TODO_META } from '../task-context.mjs';
@@ -13,15 +14,16 @@ export const textBlocks = blocks => (blocks || []).flatMap(b => {
   return [];
 }).join('\n');
 export const actualUser = e => e.type === 'user/message' && e.data?.source?.kind === 'user';
-export const userMessages = session => session.snapshotEvents().filter(actualUser).map(e => ({
+const userMessage = e => ({
   seq: e.seq, at: eventTime(e), text: textBlocks(e.data.content),
   attachments: (e.data.content || []).filter(b => b.type !== 'text').map(b => ({ type: b.type, name: b.name ?? null, status: 'Attachment retained in the original message; contents not inferred from its name.' })),
-}));
+});
+export const userMessages = session => session.snapshotEvents().filter(actualUser).map(userMessage);
 export const userRevision = session => hash(userMessages(session));
 export const eventTime = e => {
   const v = e?.timestamp ?? e?.at ?? e?.createdAt ?? e?.time ?? e?.ts ?? e?.data?.timestamp ?? e?.data?.at;
   if (typeof v === 'number' && Number.isFinite(v)) return v;
-  if (typeof v === 'string' && Number.isFinite(Date.parse(v))) return Date.parse(v);
+  if (typeof v === 'string') { const time = Date.parse(v); if (Number.isFinite(time)) return time; }
   return null;
 };
 export const eventSource = e => e.type === 'user/message' ? sourceName(e.data?.source) : sourceName(e.data?.message?.source);
@@ -123,16 +125,23 @@ export function protectedEvent(session, e) {
     || source === 'oh-my-dsh:todo-prefix' || source === '@deepseek-ai/dsh-system-prompt' || source === 'oh-my-dsh:trace' || source === 'oh-my-dsh:manual-global' || source === 'oh-my-dsh:dream-memory' || source === 'oh-my-dsh:project-catalog';
 }
 export function preparationStop(session, cfg) {
-  const nodes = session.surface.nodes, live = nodes.flatMap((seq, i) => session.deriveEventMessage(session.eventAt(seq)) ? [i] : []);
-  const tail = cfg.keepTailEvents ?? 30, nominal = tail ? (live[Math.max(0, live.length - tail)] ?? 0) : nodes.length;
-  const pending = new Set(); let balanced = 0;
+  const nodes = session.surface.nodes;
+  let remaining = cfg.keepTailEvents ?? 30, nominal = remaining ? 0 : nodes.length;
+  // Locate the protected suffix from the end. The forward pairing pass then
+  // visits only the preceding events, so no message has to be derived twice.
+  for (let i = nodes.length - 1; remaining > 0 && i >= 0; i--) {
+    if (session.deriveEventMessage(session.eventAt(nodes[i]))) { nominal = i; remaining--; }
+  }
+  const pending = new Map(); let balanced = 0;
+  const addCall = id => pending.set(id, (pending.get(id) ?? 0) + 1);
+  const resolveCall = id => { const n = pending.get(id); if (n > 1) pending.set(id, n - 1); else pending.delete(id); };
   for (let i = 0; i < nominal; i++) {
     const message = session.deriveEventMessage(session.eventAt(nodes[i]));
-    if (message?.role === 'tool') pending.delete(message.toolCallId);
+    if (message?.role === 'tool') resolveCall(message.toolCallId);
     const blocks = message?.content || [];
     for (const block of blocks) {
-      if (block.type === 'tool-call') pending.add(block.id);
-      else if (block.type === 'tool-result') pending.delete(block.toolCallId);
+      if (block.type === 'tool-call') addCall(block.id);
+      else if (block.type === 'tool-result' && !(message.role === 'tool' && message.toolCallId === block.toolCallId)) resolveCall(block.toolCallId);
     }
     if (!pending.size) balanced = i + 1;
   }
@@ -170,8 +179,9 @@ export function protectedSeqs(session, state, cfg) {
 }
 // One synchronous snapshot per bulk check; never cache it across an await.
 export function createSurfaceIndex(session) {
-  const nodes = session.surface.nodes;
-  return { nodes, positions: new Map(nodes.map((seq, i) => [seq, i])) };
+  const nodes = session.surface.nodes, positions = new Map();
+  for (let i = 0; i < nodes.length; i++) positions.set(nodes[i], i);
+  return { nodes, positions };
 }
 export function splitGroups(nodes, seqs, index = createSurfaceIndex({ surface: { nodes } })) {
   const positions = [...new Set(seqs)].map(seq => index.positions.get(seq)).filter(p => p !== undefined).sort((a, b) => a - b);
@@ -183,20 +193,30 @@ export function splitGroups(nodes, seqs, index = createSurfaceIndex({ surface: {
   return groups;
 }
 export function liveSpan(session, record, index = createSurfaceIndex(session)) {
-  if (!(record.kind === 'window' || (record.kind === 'full' && record.mode !== 'raw'))
-    && record.sourceSeqs.some(seq => protectedSource(session.eventAt(seq)))) return null;
-  const seqs = record.mode === 'raw' ? record.sourceSeqs : [record.carrierSeq];
-  if (!seqs?.length || seqs.some(s => !Number.isSafeInteger(s))) return null;
-  const { nodes } = index, positions = seqs.map(seq => index.positions.get(seq) ?? -1);
-  if (positions.some((p, i) => p < 0 || (i && p <= positions[i - 1]))) return null;
-  const start = positions[0], end = positions.at(-1), groups = splitGroups(nodes, seqs, index);
-  if (record.mode === 'raw') {
-    if (record.kind !== 'window' && groups.length !== 1) return null;
-    const selected = new Set(seqs), retained = new Set(record.retainedSeqs || []);
-    if (nodes.slice(start, end + 1).some(seq => !selected.has(seq) && !retained.has(seq))) return null;
-    if (record.kind === 'window' && seqs.some(seq => protectedEvent(session, session.eventAt(seq)))) return null;
-    if (sourceHash(session, seqs) !== record.sourceHash) return null;
+  const raw = record.mode === 'raw';
+  if (record.kind !== 'window' && (record.kind !== 'full' || raw)
+    && (!Array.isArray(record.sourceSeqs) || record.sourceSeqs.some(seq => protectedSource(session.eventAt(seq))))) return null;
+  const seqs = raw ? record.sourceSeqs : [record.carrierSeq];
+  if (!Array.isArray(seqs) || !seqs.length) return null;
+  const groups = [], { nodes, positions } = index;
+  let end = -1, retained;
+  for (const seq of seqs) {
+    const position = positions.get(seq);
+    if (!Number.isSafeInteger(seq) || position === undefined || position <= end) return null;
+    if (end < 0 || position !== end + 1) {
+      if (end >= 0) {
+        if (record.kind !== 'window') return null;
+        retained ??= new Set(record.retainedSeqs || []);
+        for (let i = end + 1; i < position; i++) if (!retained.has(nodes[i])) return null;
+      }
+      groups.push([]);
+    }
+    if (raw && record.kind === 'window' && protectedEvent(session, session.eventAt(seq))) return null;
+    groups.at(-1).push(seq);
+    end = position;
   }
+  if (raw && sourceHash(session, seqs) !== record.sourceHash) return null;
+  const start = positions.get(seqs[0]);
   return { seqs: [...seqs], groups, start, end };
 }
 
@@ -215,11 +235,17 @@ export function recordSnapshot(session, record, index = createSurfaceIndex(sessi
 const preparationMessage = (e, message) => ['assistant/message', 'tool/result'].includes(e.type) && !eventSource(e)
   && message?.content.some(b => b.type !== 'reasoning' && (b.type !== 'text' || b.text?.trim())) ? message : null;
 export function preparationWorkload(session, state, events) {
-  const index = createSurfaceIndex(session);
-  const covered = new Set(activeRecords(state).flatMap(r => liveSpan(session, r, index)?.seqs || []));
+  if (!events.length) return { events: 0, estimatedTokens: 0 };
+  const index = createSurfaceIndex(session), covered = new Set();
+  for (const record of activeRecords(state)) for (const seq of liveSpan(session, record, index)?.seqs ?? []) covered.add(seq);
   const read = summaryMessageReader(session);
-  const fresh = events.flatMap(e => index.positions.has(e.seq) && !covered.has(e.seq) && preparationMessage(e, read(e)) || []);
-  return { events: fresh.length, estimatedTokens: fresh.reduce((n, m) => n + messageTokens(m), 0) };
+  let count = 0, estimatedTokens = 0;
+  for (const event of events) {
+    if (!index.positions.has(event.seq) || covered.has(event.seq)) continue;
+    const message = preparationMessage(event, read(event));
+    if (message) { count++; estimatedTokens += messageTokens(message); }
+  }
+  return { events: count, estimatedTokens };
 }
 
 export function normalizeChoices(value, state, session, allowedIds) {
@@ -243,87 +269,74 @@ export function normalizeChoices(value, state, session, allowedIds) {
 }
 
 export function exposedTrace(session, { maxChars = 0, afterSeq = -1 } = {}) {
-  for (const e of session.snapshotEvents().slice().reverse()) {
+  const events = session.snapshotEvents();
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
     if (e.seq <= afterSeq || e.type !== 'assistant/message' || sourceName(e.data?.message?.source)) continue;
     const blocks = e.data?.message?.content;
     if (!Array.isArray(blocks)) continue;
     const text = blocks.filter(b => b.type === 'reasoning' && typeof b.text === 'string').map(b => b.text).join('\n').trim();
-    if (text) return { sourceSeq: e.seq, at: eventTime(e), text: maxChars > 0 ? text.slice(-maxChars) : text, truncated: maxChars > 0 && text.length > maxChars };
+    if (text) return { sourceSeq: e.seq, at: eventTime(e), text: maxChars > 0 && maxChars < text.length ? text.slice(textBoundary(text, text.length - maxChars, 1)) : text, truncated: maxChars > 0 && text.length > maxChars };
   }
   return null;
 }
 
 function legacyPrepareCandidate(session, state, cfg, pairing, minimumEvents) {
-  const nodes = session.surface.nodes;
-  const events = nodes.map(seq => session.eventAt(seq));
+  const nodes = session.surface.nodes, stop = preparationStop(session, cfg);
   const reserved = new Set(activeRecords(state).flatMap(r => r.mode === 'raw' ? r.sourceSeqs : [r.carrierSeq]));
-  const latest = new Map();
-  for (const e of events) {
-    const src = eventSource(e);
-    if (['oh-my-dsh:state', 'oh-my-dsh:tasks'].includes(src)) latest.set(src, e.seq);
-  }
-  const stop = preparationStop(session, cfg);
-  const boundary = e => {
-    if (isTaskInjection(e)) return false;
-    if (protectedSource(e) || reserved.has(e.seq)) return true;
-    if (hasOpaqueContent(session.deriveEventMessage(e)?.content)) return true;
-    if (e.data?.source?.form === 'snapshot') return true;
-    const src = eventSource(e) || '';
-    if (src.startsWith('oh-my-dsh:context') || src.startsWith('oh-my-dsh:trace') || src === 'oh-my-dsh:project-catalog' || src === 'oh-my-dsh:manual-global' || src === 'oh-my-dsh:dream-memory') return true;
-    if (latest.get(src) === e.seq) return true;
-    return !session.deriveEventMessage(e);
+  const read = summaryMessageReader(session);
+  const boundary = event => {
+    if (isTaskInjection(event)) return false;
+    if (protectedSource(event) || reserved.has(event.seq) || event.data?.source?.form === 'snapshot') return true;
+    const message = session.deriveEventMessage(event);
+    return !message || hasOpaqueContent(message.content);
   };
-  let run = [];
-  const take = () => {
-    while (run.length && !pairing.before(session, run[0].seq)) run.shift();
-    if (!run.length || run.every(isTaskInjection)) return null;
-    // The window is a preferred size; a tool round-trip is never split.
-    let end = Math.min(run.length, cfg.digestWindow);
-    while (end < run.length && (!pairing.after(session, run[end - 1].seq)
-      || preparationWorkload(session, state, run.slice(0, end)).events < minimumEvents
-      || preparationWorkload(session, state, run.slice(0, end)).estimatedTokens < (cfg.prepareContinueTokens || 0))) end++;
-    if (!pairing.after(session, run[end - 1].seq)) {
-      while (end > 0 && !pairing.after(session, run[end - 1].seq)) end--;
+  // Track the latest balanced prefix and its work as the segment grows. A
+  // short closed segment yields to later work, while the final short segment
+  // remains visible to the caller for deferral and progress reporting.
+  let run = [], safe = 0, count = 0, tokens = 0, skipped = 0, ready = false, substantive = false;
+  for (let i = 0; i < stop; i++) {
+    const event = session.eventAt(nodes[i]);
+    if (boundary(event)) {
+      if (ready && substantive) return run.slice(0, safe);
+      run = []; safe = count = tokens = skipped = 0; ready = substantive = false;
+      continue;
     }
-    if (!end) return null;
-    return run.slice(0, end);
-  };
-  for (const e of events.slice(0, stop)) {
-    if (boundary(e)) {
-      const found = take();
-      if (found) {
-        const work = preparationWorkload(session, state, found);
-        if (work.events >= minimumEvents && work.estimatedTokens >= (cfg.prepareContinueTokens || 0)) return found;
-      }
-      run = [];
+    if (!run.length && !pairing.before(session, event.seq)) {
+      skipped = (skipped + 1) % cfg.digestWindow;
+      continue;
     }
-    else {
-      run.push(e);
-      if (run.length >= cfg.digestWindow) {
-        const found = take();
-        if (found) {
-          const work = preparationWorkload(session, state, found);
-          if (work.events >= minimumEvents && work.estimatedTokens >= (cfg.prepareContinueTokens || 0)) return found;
-        }
-      }
+    run.push(event);
+    substantive ||= !isTaskInjection(event);
+    const fresh = preparationMessage(event, read(event));
+    if (fresh) { count++; tokens += messageTokens(fresh); }
+    if (pairing.after(session, event.seq)) {
+      safe = run.length;
+      ready = count >= minimumEvents && tokens >= (cfg.prepareContinueTokens || 0);
+    }
+    if (run.length + skipped >= cfg.digestWindow) {
+      if (ready && substantive) return run.slice(0, safe);
+      skipped = 0;
     }
   }
-  return take();
+  return safe && substantive ? run.slice(0, safe) : null;
 }
 
 export function prepareCandidate(session, state, cfg, pairing, { minimumEvents = 0 } = {}) {
-  const index = createSurfaceIndex(session);
   if (cfg.preprocessBoundaries === true) {
     const events = legacyPrepareCandidate(session, state, cfg, pairing, minimumEvents);
     if (events?.some(isTaskInjection)) Object.assign(events, { wholeWindow: true, windowSeqs: events.map(e => e.seq), retainedSeqs: [] });
     return events;
   }
-  const nodes = session.surface.nodes, stop = preparationStop(session, cfg);
-  const keep = protectedSeqs(session, state, cfg), owners = new Map(), spans = new Map();
-  for (const record of activeRecords(state)) {
+  const index = createSurfaceIndex(session), nodes = index.nodes, stop = preparationStop(session, cfg);
+  if (!stop) return null;
+  const keep = protectedSeqs(session, state, cfg), owners = new Set(), spans = new Map(), records = activeRecords(state);
+  const boundaries = new Int32Array(nodes.length);
+  for (const record of records) {
     const span = liveSpan(session, record, index); if (!span) continue;
     spans.set(record.id, span);
-    for (const seq of span.seqs) owners.set(seq, record);
+    for (const seq of span.seqs) owners.add(seq);
+    boundaries[span.start]++; boundaries[span.end]--;
   }
   const summaryRead = summaryMessageReader(session);
   const meaningful = seq => !keep.has(seq) && Boolean(summaryRead(session.eventAt(seq)));
@@ -333,14 +346,16 @@ export function prepareCandidate(session, state, cfg, pairing, { minimumEvents =
     if (pairing.before(session, nodes[i])) { first = i; break; }
   }
   if (first < 0) return null;
+  let crossing = 0;
+  for (let i = 0; i < first; i++) crossing += boundaries[i];
   let end = first, lastSafe = -1, members = 0, freshTokens = 0, freshEvents = 0, inputLimited = false;
   for (; end < stop; end++) {
     const seq = nodes[end], e = session.eventAt(seq);
     const message = summaryRead(e), fresh = !keep.has(seq) && !owners.has(seq) && preparationMessage(e, message);
     if (fresh) { freshTokens += messageTokens(fresh); freshEvents++; }
     if (message && !keep.has(seq)) members++;
-    const splitRecord = [...spans.values()].some(span => span.start <= end && span.end > end);
-    if (!splitRecord && pairing.after(session, seq)) {
+    crossing += boundaries[end];
+    if (!crossing && pairing.after(session, seq)) {
       lastSafe = end;
       // A short first window must grow with new arrivals instead of blocking
       // every later attempt below the minimum text threshold forever.
@@ -350,15 +365,15 @@ export function prepareCandidate(session, state, cfg, pairing, { minimumEvents =
   if (end >= stop) end = lastSafe;
   if (end < first || lastSafe < first) return null;
   const windowSeqs = nodes.slice(first, end + 1), selected = windowSeqs.filter(seq => !keep.has(seq));
-  if (!selected.some(seq => nodes.indexOf(seq) > carrierBarrier(session, state, cfg) && session.deriveEventMessage(session.eventAt(seq)))) return null;
+  const barrier = carrierBarrier(session, state, cfg);
+  if (!selected.some(seq => index.positions.get(seq) > barrier && session.deriveEventMessage(session.eventAt(seq)))) return null;
   const selectedSet = new Set(selected);
   // A previously prepared range is indivisible even when it lies inside this window.
-  const parents = activeRecords(state).filter(r => {
+  const parents = records.filter(r => {
     const span = spans.get(r.id); return span && span.seqs.some(seq => selectedSet.has(seq));
   });
   if (parents.some(r => !spans.get(r.id).seqs.every(seq => selectedSet.has(seq)))) return null;
   const events = selected.map(seq => session.eventAt(seq));
-  if (!events.some(e => session.deriveEventMessage(e))) return null;
   Object.assign(events, { windowSeqs, retainedSeqs: windowSeqs.filter(seq => keep.has(seq)), parents: parents.map(r => r.id), wholeWindow: true, inputLimited });
   return events;
 }
@@ -377,22 +392,40 @@ export function backlogView(session, state, cfg, index = createSurfaceIndex(sess
   return { events, estimatedTokens: tokens, recentEvents, protectedEvents: keep.size };
 }
 export function candidateInput(session, events, lookback) {
-  const read = summaryMessageReader(session);
-  const all = session.snapshotEvents(), start = all.findIndex(e => e.seq === events[0].seq);
-  const prior = lookback > 0 ? all.slice(0, start).filter(e => actualUser(e) || e.type === 'assistant/message' || e.type === 'tool/result').slice(-lookback) : [];
+  const all = session.snapshotEvents(), read = summaryMessageReader(session, all), firstSeq = events[0].seq;
+  const start = all[firstSeq]?.seq === firstSeq ? firstSeq : all.findIndex(e => e.seq === firstSeq);
+  const prior = [], retained = new Set(events.retainedSeqs);
+  let precedingUser;
+  for (let i = start - 1; i >= 0 && (prior.length < lookback || !precedingUser); i--) {
+    const e = all[i], user = actualUser(e);
+    if (user) precedingUser ??= e;
+    if (prior.length < lookback && (user || e.type === 'assistant/message' || e.type === 'tool/result')) prior.push(e);
+  }
   const segment = (events.windowSeqs || events.map(e => e.seq)).map(seq => session.eventAt(seq));
   const lastSeq = segment.reduce((last, event) => Math.max(last, event.seq), -1);
-  const segmentUsers = segment.filter(actualUser);
-  const precedingUser = all.slice(0, start).findLast(actualUser);
-  const decisionSources = [...new Map([...(precedingUser ? [precedingUser] : []), ...segmentUsers].map(e => [e.seq, e])).values()]
-    .map(e => ({ seq: e.seq, quotes: decisionQuotes(textBlocks(e.data.content)) }));
-  return { summary_scope: { source: 'segment', event_seqs: events.filter(e => !actualUser(e) && !(events.retainedSeqs || []).includes(e.seq) && read(e)).map(e => e.seq), reference_only_fields: ['reference', 'user_messages'] },
-    decision_sources: decisionSources,
-    reference: prior.filter(e => read(e)).map(e => ({ seq: e.seq, type: e.type, text: materialText(read(e).content, e.seq) })),
-    user_messages: userMessages(session).filter(u => u.seq <= lastSeq).slice(-8),
-    segment: segment.filter(e => read(e)).map(e => ({ seq: e.seq, at: eventTime(e), type: e.type,
-      protected: (events.retainedSeqs || []).includes(e.seq), reference_only: actualUser(e),
-      text: actualUser(e) ? '[User message archived verbatim; see user_messages for reference only.]' : ((events.retainedSeqs || []).includes(e.seq) ? '[Protected host context retained in place.]' : materialText(read(e).content, e.seq)) })) };
+  const recent = [];
+  for (let i = all.length - 1; i >= 0 && recent.length < 8; i--) if (all[i].seq <= lastSeq && actualUser(all[i])) recent.push(userMessage(all[i]));
+  const sources = new Map();
+  if (precedingUser) sources.set(precedingUser.seq, precedingUser);
+  const material = [], visible = new Set();
+  for (const e of segment) {
+    const user = actualUser(e), keep = retained.has(e.seq);
+    if (user) sources.set(e.seq, e);
+    const message = read(e);
+    if (!message) continue;
+    if (!user && !keep) visible.add(e.seq);
+    material.push({ seq: e.seq, at: eventTime(e), type: e.type, protected: keep, reference_only: user,
+      text: user ? '[User message archived verbatim; see user_messages for reference only.]'
+        : keep ? '[Protected host context retained in place.]' : materialText(message.content, e.seq) });
+  }
+  const reference = [];
+  for (const e of prior.reverse()) {
+    const message = read(e);
+    if (message) reference.push({ seq: e.seq, type: e.type, text: materialText(message.content, e.seq) });
+  }
+  return { summary_scope: { source: 'segment', event_seqs: events.filter(e => visible.has(e.seq)).map(e => e.seq), reference_only_fields: ['reference', 'user_messages'] },
+    decision_sources: Array.from(sources.values(), e => ({ seq: e.seq, quotes: decisionQuotes(textBlocks(e.data.content)) })),
+    reference, user_messages: recent.reverse(), segment: material };
 }
 export function coordinatorInput(session, state, cfg) {
   const index = createSurfaceIndex(session);
@@ -402,7 +435,7 @@ export function coordinatorInput(session, state, cfg) {
     user_messages: userMessages(session).filter(e => e.seq > (state.fullCompaction?.throughSeq ?? -1)),
     ...(state.fullCompaction ? { compacted_conversation: state.records.find(r => r.id === state.fullCompaction.recordId)?.summary } : {}),
     context: { entries: session.surface.nodes.map((seq, position) => ({ seq, position })), pressureRatio: cfg.pressureRatio ?? null,
-      backlog: backlogView(session, state, cfg), last_rejection: state.review?.lastRejection || null, summary_target_characters: cfg.summaryTargetChars || 1200 },
+      backlog: backlogView(session, state, cfg, index), last_rejection: state.review?.lastRejection || null, summary_target_characters: cfg.summaryTargetChars || 1200 },
     records: activeRecords(state).flatMap(r => {
       const span = liveSpan(session, r, index);
       return span ? [{ id: r.id, version: r.version, position: span.start, representation: r.mode, ranges: r.ranges,
@@ -413,36 +446,53 @@ export function coordinatorInput(session, state, cfg) {
         originalChars: r.originalChars, detailedChars: recordText(r).length, briefChars: recordText(r, 'brief').length }] : [];
     }),
     recent_events: (cfg.coordinatorRecentEvents ? session.surface.nodes.slice(-cfg.coordinatorRecentEvents) : []).map(seq => {
-      const e = session.eventAt(seq); return { seq, type: e.type, text: read(e) ? materialText(read(e).content, seq) : '[Task state omitted from summary input.]' };
+      const e = session.eventAt(seq), message = read(e); return { seq, type: e.type, text: message ? materialText(message.content, seq) : '[Task state omitted from summary input.]' };
     }),
   };
 }
 
 export function newRecord(session, events, prepared, binding, { state, wholeWindow = events.wholeWindow || false } = {}) {
-  const times = events.map(eventTime).filter(Number.isFinite), seqs = events.map(e => e.seq);
-  const parents = (state?.records || []).filter(r => events.parents?.includes(r.id));
-  const originals = events.flatMap(e => {
-    if (actualUser(e)) return [e];
-    const m = session.deriveEventMessage(e), base = withoutTodo(m);
-    if (base?.source?.kind !== 'user' && sourceName(m?.source) !== 'oh-my-dsh:todo-prefix') return [];
-    const origin = session.snapshotEvents().find(x => actualUser(x) && (x.seq === m?.[TODO_META]?.originalSeq || x.data.id === base.id));
-    return origin ? [origin] : [];
-  });
+  const seqs = [], originals = [], assetsByEvent = [], parentIds = new Set(events.parents);
+  const parents = (state?.records || []).filter(record => parentIds.has(record.id));
+  const carriers = new Set(parents.map(record => record.carrierSeq)), sourceSeqs = new Set();
+  let timeStart = null, timeEnd = null, originalChars = 0, byMessage;
+  for (const e of events) {
+    seqs.push(e.seq);
+    const at = eventTime(e);
+    if (Number.isFinite(at)) { timeStart = Math.min(timeStart ?? at, at); timeEnd = Math.max(timeEnd ?? at, at); }
+    const message = session.deriveEventMessage(e);
+    if (message && !carriers.has(e.seq)) sourceSeqs.add(e.seq);
+    originalChars += contentChars(message?.content);
+    attachmentsOf(message?.content, session.id, e.seq, [], assetsByEvent);
+    if (actualUser(e)) { originals.push(e); continue; }
+    const base = withoutTodo(message);
+    if (base?.source?.kind !== 'user' && sourceName(message?.source) !== 'oh-my-dsh:todo-prefix') continue;
+    if (!byMessage) {
+      byMessage = new Map();
+      for (const source of session.snapshotEvents()) if (actualUser(source) && !byMessage.has(source.data.id)) byMessage.set(source.data.id, source);
+    }
+    const originalSeq = message?.[TODO_META]?.originalSeq, byId = byMessage.get(base?.id);
+    const bySeq = Number.isSafeInteger(originalSeq) ? session.eventAt(originalSeq) : null;
+    const origin = bySeq && actualUser(bySeq) && (!byId || bySeq.seq < byId.seq) ? bySeq : byId;
+    if (origin) originals.push(origin);
+  }
   for (const d of prepared.decisions || []) {
     const e = session.eventAt(d.seq);
     if (!actualUser(e) || !textBlocks(e.data.content).includes(d.quote)) throw Error('用户决定来源已改变');
     if (!originals.some(x => x.seq === e.seq)) originals.push(e);
   }
-  const userOriginals = combineUsers(...parents.map(r => r.userOriginals || []), originals.map(e => ({
-    sessionId: session.id, seq: e.seq, at: eventTime(e), content: structuredClone(e.data.content),
+  const userOriginals = combineUsers(parents.flatMap(r => r.userOriginals || []), originals.map(e => ({
+    sessionId: session.id, seq: e.seq, at: eventTime(e), content: e.data.content,
   })));
-  const assets = combineAssets(...parents.map(r => r.assets || []), ...events.map(e => attachmentsOf(session.deriveEventMessage(e)?.content, session.id, e.seq)));
-  const originalSeqs = [...new Set([...seqs.filter(seq => session.deriveEventMessage(session.eventAt(seq)) && !parents.some(r => r.carrierSeq === seq)), ...parents.flatMap(r => r.originalSeqs || r.sourceSeqs), ...originals.map(e => e.seq)])].sort((a,b) => a-b);
+  const assets = combineAssets(parents.flatMap(r => r.assets || []), assetsByEvent);
+  for (const parent of parents) for (const seq of parent.originalSeqs || parent.sourceSeqs) sourceSeqs.add(seq);
+  for (const original of originals) sourceSeqs.add(original.seq);
+  const originalSeqs = [...sourceSeqs].sort((a, b) => a - b);
+  if (!originalSeqs.length) throw Error('摘要没有可定位的原文事件，原文保留');
   return { id: randomUUID(), version: 1, mode: 'raw', ...(wholeWindow ? { kind: 'window', retainedSeqs: events.retainedSeqs || [] } : {}),
     sourceSeqs: seqs, sourceHash: sourceHash(session, seqs), originalSeqs,
-    ranges: [{ sessionId: session.id, from: Math.min(...originalSeqs), to: Math.max(...originalSeqs) }],
-    timeStart: times.length ? Math.min(...times) : null, timeEnd: times.length ? Math.max(...times) : null,
-    originalChars: events.reduce((n, e) => n + contentChars(session.deriveEventMessage(e)?.content), 0),
+    ranges: [{ sessionId: session.id, from: originalSeqs[0], to: originalSeqs.at(-1) }],
+    timeStart, timeEnd, originalChars,
     ...prepared, documents: [...prepared.documents.filter(d => d.kind !== 'user-original'), ...userDocument(userOriginals)], assets, userOriginals,
     sessionId: session.id, project: binding.project, scope: binding.scope, createdAt: Date.now(), parents: parents.map(r => r.id) };
 }

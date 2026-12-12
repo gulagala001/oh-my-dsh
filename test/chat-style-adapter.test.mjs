@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { readComposerStats, buildChatStyleFactory } from '../scripts/chat-style-adapter.mjs';
 
-const raw = await readFile(new URL('../vendor/dsh/ui-chat/lib/client.js', import.meta.url), 'utf8');
+const raw = await readFile(new URL('../.cache/dsh-inputs/ui-chat/lib/client.js', import.meta.url), 'utf8');
 const pin = JSON.parse(await readFile(new URL('../vendor/dsh/ui-chat.json', import.meta.url), 'utf8'));
 const assets = {};
 for (const path of Object.keys(pin.files).filter(path => path.startsWith('lib/assets/'))) {

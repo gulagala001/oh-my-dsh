@@ -3,8 +3,8 @@ const installed = Symbol.for('omd.desktop-restart-notice');
 // rc.2 Desktop caches its boot graph. Changing the Conversation provider needs
 // an application restart; page reloads can request already retired bundles.
 export function installDesktopLifecycle(ctx) {
-  if (window.location.protocol !== 'dsh-app:' || ctx.root[installed]) return;
-  const root = ctx.root, modules = ctx.modules;
+  if (window.location.protocol !== 'dsh-app:' || (ctx[Symbol.for('cordis.root')] ?? ctx.root)[installed]) return;
+  const root = (ctx[Symbol.for('cordis.root')] ?? ctx.root), modules = ctx.modules;
   const bootRevision = window.__DSH_BOOT__?.entries?.find(row => row.id === 'oh-my-dsh')?.rev;
   root.effect(() => {
     root[installed] = true;

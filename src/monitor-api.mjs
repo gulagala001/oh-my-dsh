@@ -138,11 +138,14 @@ export function monitorSnapshot({ hub, ctx, params, id, session, agent, stored, 
     .filter(call => (query.range === 'all' || ids.has(call.sessionId)) && (!query.kind || call.kind === query.kind)
       && (!query.model || call.model === query.model || call.route?.model === query.model)
       && (!query.provider || call.provider === query.provider || call.route?.provider === query.provider));
-  if (!query.kind && !query.model && !query.provider && !query.query) {
-    const active = [...(hub.agents?.values() || []), ...(agent ? [agent] : [])];
+  if (query.status === 'all' && !query.kind && !query.model && !query.provider && !query.query) {
+    const active = new Set(hub.agents?.values());
+    if (agent) active.add(agent);
+    let spans;
     for (const owner of active) {
       if (owner.status !== 'running' || query.range !== 'all' && !ids.has(owner.session.id)) continue;
-      const span = data.performance.sessionSpans.find(row => row.sessionId === owner.session.id);
+      spans ??= new Map(data.performance.sessionSpans.map(span => [span.sessionId, span]));
+      const span = spans.get(owner.session.id);
       if (span) timingCalls.push({ sessionId: span.sessionId, startedAt: span.startedAt });
     }
   }

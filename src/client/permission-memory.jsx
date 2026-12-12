@@ -1,16 +1,12 @@
+import { api as omdApi } from './api.mjs';
 import React from 'react';
 import { acquirePermissionMenu } from '../../plugins/persona/src/client/permission-menu.jsx';
 import { Icon } from './native-icons.jsx';
 
 const scopes = [['session', '会话隔离', 'lock'], ['project', '项目共享', 'layers'], ['global', '全局记忆', 'globe']];
 const prefix = 'omd-memory:';
-const api = async (sessionId, scope) => {
-  const response = await fetch('oh-my-dsh/api/scope?session=' + encodeURIComponent(sessionId), scope === undefined ? undefined
-    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ scope }) });
-  const data = await response.json();
-  if (!response.ok) throw Error(data.error || '读取记忆范围失败');
-  return data;
-};
+const api = (sessionId, scope) => omdApi('/scope?session=' + encodeURIComponent(sessionId),
+  scope === undefined ? undefined : { scope }, undefined, { fallback: '读取记忆范围失败' });
 
 class ScopeMenuControl extends React.Component {
   state = { data: null, error: '', busy: false, loading: false };

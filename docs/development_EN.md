@@ -2,6 +2,10 @@
 
 Host factories preserve lazy dynamic imports and resolve them through the original component’s Loader tree when called. Platform-specific native dependencies must not enter the cross-platform startup preload list. `scripts/host-factory-imports.mjs` and its regression checks cover session migration, tools and metering factories.
 
+## Local testing on DSH 0.3.0-alpha.1
+
+Keep the pinned legacy build SDK for compatibility modules. Build the required standalone clients and OMD first. Run `npm run pack:native -- ../.local/<directory> [repository ...]` to stage the selected packages, or omit repository names for all 13. Staging sets Alpha 1 runtime peers, checks entrypoints and assets, and excludes legacy host replacements and desktop binaries from OMD. Release manifests are unchanged. The release workflow below describes the legacy build.
+
 Host clients resolve through the installed SDK with exact identity/version checks in `scripts/host-build-contracts.mjs`, for both pnpm and hoisted offline layouts. Reviewed fingerprints remain mandatory; module registration, style-owner counts and semantic replacements fail on ambiguity. Actual archive checks also verify source package metadata, declared entrypoints, install patches and shipped documentation targets; source-only documentation links to the public repository.
 
 Runtime archives retain source, pinned vendor snapshots, build/offline preparation and diagnostics. Website media, static site HTML/CSS/JS, documentation-site builds and benchmark/performance tools remain in the source repository; documentation illustrations use public asset URLs. `scripts/package-policy.mjs` checks both npm file lists and actual archives through public-file CI, prepack and delivery checks. After verifying the upstream hash, `scripts/chat-style-adapter.mjs` reads composer metadata from the AST and exports it with the factory for direct client imports. Missing, duplicate, unknown or dynamic registrations fail the build; `test/chat-style-adapter.test.mjs` runs in core.
@@ -115,6 +119,21 @@ CodeGraph's runtime catalog job owns both metadata discovery and the native MCP 
 **Runtime boundaries:** core Chat/Conversation and optional UI enhancements mount separately behind a lightweight backend entry, retaining errors and recovery controls when dependencies fail. Tasks restore from native events; result shortening projects requests while preserving originals. Shared model-reply handling retains cancellation, failure and actual receipts. CommandCode compatibility centralizes the specific gateway's reasoning/tool-history replay without rewriting durable sessions or changing other providers' requests.
 
 ## Tests on Demand
+
+Choose checks based on the affected paths. Exercise interactions on a matching host and retain the failing seed and any untested scenarios.
+
+| Goal | Run from the main package |
+| --- | --- |
+| Find a feature, SDK and tests | `node scripts/workspace.mjs <keyword>`, optionally with `--json` |
+| List the core suite | `node scripts/test-ci.mjs list core`. After building, `node scripts/test-ci.mjs run core --built` also checks generated artifacts |
+| Replay properties | `npm run test:properties` with the reported `OMD_PBT_SEED` to reproduce a failure |
+| Browser interactions | `npm run test:browser`. Both this and the property suite require Playwright Chromium. Prepare it with `npx playwright install chromium` |
+| Workspace properties | Prepare dependencies and builds in the relevant checkouts, then run `npm run test:workspace-properties`. Append `-- <repository>` to target one |
+| Review history | `npm run history:properties -- --unlinked`. Add `--all` for other local refs or invoke the script with `--json` for details. Subject filters and references provide traceability only |
+| Invariants | `npm run test:proofs` uses Z3 on PATH or `Z3_BIN`. Each proof requires satisfiable premises and an unsatisfiable negation. Results apply only to the models in `test/proofs/` |
+| Performance | Run `npm run perf:core -- --root <source-tree> --out .local/perf/before.json`. Repeat with the new tree and output path, adding `--baseline .local/perf/before.json` to verify workloads and result digests before comparing timings |
+
+Source builds restore pinned DSH inputs from the matching SDK. `scripts/vendor-inputs.mjs` reads Git objects from adjacent OpenCU and Unharnessed repositories first, fetches missing inputs from the pinned public commits when needed, and verifies individual SHA-256 digests. To build offline, prepare those objects or the complete inputs and set `npm_config_offline=true`. Verify origins with `npm run host:check` and `npm run vendor:check`. Installed packages contain their runtime files and need no source checkout.
 
 After a public release, run `npm run market:check -- --output .local/market-release`. This read-only check verifies the fixed package, digest, exact host, Awesome entry, existing update PRs and published catalog. It prepares an entry draft only for the same host. `needs-entry-update` requires an update to the existing entry; `awaiting-review` identifies an existing PR; `awaiting-catalog` means the public catalog has not caught up; only `installation-synced` confirms the install URL is effective. Host changes and unknown prior hosts require review. Release CI retains the receipt without treating external review as a source-release prerequisite. Read current market rules and feedback before any external write; the checker never opens PRs or posts comments.
 

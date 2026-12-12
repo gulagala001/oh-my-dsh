@@ -2,13 +2,19 @@
 
 [English](architecture_EN.md) · [文档目录](README.md) · [插件兼容](plugin-compatibility.md) · [升级](upgrade.md)
 
+## 原生能力与增强范围
+
+开发版针对 DSH `0.3.0-alpha.1`。会话、聊天界面、默认预设、文件观察、沙箱、命令、后台任务、计量和 Workflow 执行都由 DSH 提供。OMD 在选中的预设内增加上下文优化、记忆、验证和预算。PTC 通过原生工具注册表提供 `run_code`。仅当宿主明确提供续跑参数时才启用 Workflow 续跑。
+
+DSH 负责桌面操作和系统授权。OMD 内置的 OpenCU 提供受控浏览器、Chrome／Edge 连接、批注和下载。单独关闭 OMD 增强，原生操作仍可用。关闭原生功能，浏览器增强随之停用并保留开关状态。
+
 OMD 是一套装好就能用的组合。里面的 Workflow、撤回、人格、扩展管理、网页工作台等，也都能作为独立插件单独装。
 
 ## 各部分也能单独装
 
 | 产品 | 做什么 | 在 OMD 里 | 独立版 |
 | --- | --- | --- | --- |
-| [OpenCU](https://github.com/gulagala001/opencu/releases) | 操作浏览器和桌面应用、观察、批注、监看 | 内置 | 2.2.12 |
+| [OpenCU](https://github.com/gulagala001/opencu/releases) | 浏览器操作、批注、预览与下载 | 内置 | 2.2.12 |
 | [DSH Workflow](https://github.com/gulagala001/dsh-workflow/releases) · `dsh-workflow-plus` | 工作流脚本、子智能体、阶段面板、后台执行、预算和续跑 | Ultra 的 Workflow 模式和工作流工具 | 0.1.9 |
 | [DSH Rewind](https://github.com/gulagala001/dsh-undo-plugin/releases) · `@gulagala001/dsh-undo-plugin` | 撤回消息和文件、撤销撤回、内容回填 | 内置：消息按钮、双击 Esc、`/rewind`、`/undo` | 0.1.12 |
 | [DeepSeek Workbench](https://github.com/gulagala001/dsh-deepseek-workbench/releases) · `dsh-deepseek-workbench` | 网页聊天、网页侧栏、开放平台和历史导入 | 在 **设置 → Oh My DSH → 功能** 开关 | 0.1.7 |

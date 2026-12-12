@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { devNull } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import { clientRegistration } from './host-build-contracts.mjs';
+import { packages as modules, derived, verifyNextSnapshot, prepareHostInputs } from './host-inputs.mjs';
 import { hostTarget } from './host-targets.mjs';
 
 const root = await realpath(fileURLToPath(new URL('../', import.meta.url)));
@@ -18,7 +19,7 @@ Default sync only reads source files and Git metadata; it never installs depende
 Symlinks, linked worktrees, shared Git object stores, and external build outputs are refused.
 --build-browser explicitly rebuilds both native browser packages in that disposable staging checkout.
 Never pass oh-my-dsh, a linked worktree, the current DSH checkout, or any retained user data.
-Run only after all implementation domains are ready for the centralized build/acceptance phase.`;
+The reviewed SDK must already be prepared. Both clients are verified in a temporary copy.`;
 const { values, positionals } = parseArgs({ options: { commit: { type: 'string' }, 'build-browser': { type: 'boolean', default: false }, help: { type: 'boolean', default: false } }, allowPositionals: true });
 if (values.help) {
   console.log(usage);
@@ -88,8 +89,6 @@ const { cordisVersion, schemaVersion } = hostLayout;
 const officialTag = 'dsh-v' + version;
 if (!git(['tag', '--points-at', 'HEAD']).trim().split('\n').includes(officialTag)) throw new Error(`Pinned source is missing official tag ${officialTag}`);
 const tag = officialTag;
-const modules = { 'session-persistence-jsonl': 'session/session-persistence-jsonl', jobs: 'jobs/jobs', 'jobs-local': 'jobs/jobs-local', 'tool-jobs': 'jobs/tool-jobs', shell: 'shell/shell', 'tool-bash': 'shell/tool-bash', 'tool-pwsh': 'shell/tool-pwsh', 'bash-local': 'shell/bash-local', 'pwsh-local': 'shell/pwsh-local', 'bash-sandbox': 'shell/bash-sandbox', 'pwsh-sandbox': 'shell/pwsh-sandbox', tools: 'core/tools', 'ui-conversation': 'client/ui-conversation' };
-Object.assign(modules, { workflow: 'workflow/workflow', 'workflow-ptc': 'workflow/workflow-ptc', 'tool-workflow': 'workflow/tool-workflow' });
 async function ownedSource(path) {
   const entry = await lstat(path);
   if ((!entry.isFile() && !entry.isDirectory()) || !inside(source, path) || await realpath(path) !== path) throw new Error(`Refusing non-owned staging source ${path}`);
@@ -146,7 +145,8 @@ console.warn(`Syncing ${version} (${commit}) from disposable staging ${source}; 
 const transaction = await mkdtemp(join(root, '.cache/dsh-snapshot-'));
 const destination = join(transaction, 'next');
 const nextManifest = join(transaction, 'next.json');
-let backedUp = false, installed = false, completed = false;
+const cache = join(root, '.cache/dsh-inputs'), nextCache = join(transaction, 'inputs');
+let backedUp = false, installed = false, completed = false, movedCache = false, installedCache = false;
 console.warn('Snapshot transaction and recovery copies:', transaction);
 try {
 await cp(live, destination, { recursive: true });
@@ -218,7 +218,12 @@ async function manifest(directory) {
   return { repository: 'https://github.com/deepseek-ai/deepseek-harness', tag, commit, version, files: Object.fromEntries(Object.entries(files).sort()) };
 }
 await writeFile(join(destination, 'ui-chat.json'), JSON.stringify(await manifest(chat), null, 2) + '\n');
-await writeFile(nextManifest, JSON.stringify(await manifest(destination), null, 2) + '\n');
+const next = await manifest(destination);
+await writeFile(nextManifest, JSON.stringify(next, null, 2) + '\n');
+// Only omit sources that were actually reproduced from the clean SDK and patch.
+verifyNextSnapshot(root, destination, next, nextCache);
+for (const path of Object.keys(next.files).filter(derived)) await rm(join(destination, path));
+prepareHostInputs(root, { workflow: false });
 await cp(liveManifest, join(transaction, 'previous.json'));
 unchanged();
 await rename(live, join(transaction, 'previous'));
@@ -226,10 +231,16 @@ backedUp = true;
 await rename(destination, live);
 installed = true;
 await rename(nextManifest, liveManifest);
+await rename(cache, join(transaction, 'previous-inputs'));
+movedCache = true;
+await rename(nextCache, cache);
+installedCache = true;
 execFileSync(process.execPath, [fileURLToPath(new URL('./build-credits.mjs', import.meta.url)), '--write'], { stdio: 'inherit' });
 completed = true;
 } catch (failure) {
   if (backedUp) {
+    if (installedCache) await rename(cache, nextCache);
+    if (movedCache) await rename(join(transaction, 'previous-inputs'), cache);
     if (installed) await rename(live, destination);
     await rename(join(transaction, 'previous'), live);
     await rename(join(transaction, 'previous.json'), liveManifest);

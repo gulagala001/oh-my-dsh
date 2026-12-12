@@ -22,7 +22,7 @@ Before the first message, choose a memory scope in **Permissions → Memory scop
 | **Project sharing** | A project you will work on over several sessions |
 | **Global sharing** | Habits you want the AI to remember everywhere |
 
-> By default OMD lets the AI read and write files and run commands without asking each time. Permissions you set in your profile take precedence. Memory scope only affects memory, not file permissions.
+> DSH controls file access, command approvals and sandbox settings. Memory scope only affects memory, not file permissions.
 
 ## 3. Try a small task
 
@@ -53,6 +53,6 @@ Details for each are in the [usage guide](usage_EN.md).
 ## 5. Web chat and computer use
 
 - **DeepSeek Workbench**: open DeepSeek web chat inside DSH and import web history as DSH sessions; you send the next message yourself. See [DeepSeek Workbench](deepseek-workbench.md) (Chinese).
-- **Computer and browser**: open **Settings → Computer & Browser** and follow the prompts to grant system permissions, set up a browser or connect the Chrome or Edge extension. Start with a small task that involves no personal data. See [computer and browser](computer-use.md) (Chinese).
+- **Browser setup** Enable DSH **Computer Use** under **Plugins → More**, then turn on the browser enhancement in **Settings → Oh My DSH → Features**. [Guide](computer-use.md)
 
 If something goes wrong, start with [troubleshooting](troubleshooting_EN.md) and note the full versions and the first error. Do not clear your data to fix problems.

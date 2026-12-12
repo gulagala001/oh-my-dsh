@@ -5,11 +5,11 @@ import {decorateSlotComponent} from './slot-decoration.mjs';
 import {acquireShared} from '../shared.mjs';
 import {createConfirmation} from './confirmation.mjs';
 import {installEntryPoints} from './entry-points.mjs';
-import {hiddenNode,visibleGroup} from './visibility.mjs';
+import {rangeMembership} from '../boundary.mjs';
+import {hiddenNode,visibleGroup,visibilityIndex,projectionAdapter} from './visibility.mjs';
 export const name='dsh-undo-plugin-client';
 export const inject=['slots','sessions','conversation'];
 const EMPTY={revision:0,hiddenRanges:[],undoAvailable:false};
-const contains=(ranges,seq)=>Number.isFinite(seq)&&ranges.some(r=>seq>=r.start&&seq<=r.end);
 async function api(operation,data,raw=false,signal){const r=await fetch(`/api/dsh-rewind/${operation}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});if(raw&&r.ok)return r;const value=await r.json();if(!r.ok)throw Error(value.error||'撤回操作失败');return value;}
 export function install(ctx){
   const states=new Map(),listeners=new Set(),handlers=new Map();
@@ -19,35 +19,28 @@ export function install(ctx){
   const useStateOf=id=>useSyncExternalStore(subscribe,()=>states.get(id)||EMPTY);
   const load=async id=>{try{update(id,await api('state',{sessionId:id}));}catch(error){update(id,{...(states.get(id)||EMPTY),error:error.message});}};
   const input=id=>ctx.conversation.input.for(ctx.sessions.scope(id));
-  const projectionAdapter=(props,state)=>{
-    const cache=new Map();
-    return key=>{const value=props.useProjection(key),old=cache.get(key);if(old&&old.input===value)return old.output;let output=value;
-      if(key==='turnOutline'&&Array.isArray(value))output=value.filter(t=>!state.hiddenTurns?.includes(t.turn));
-      if(key==='sessionStats'&&value)output={...value,turns:Math.max(0,value.turns-(state.hiddenTurns?.length||0)),steps:Math.max(0,value.steps-(state.hiddenSteps||0))};
-      cache.set(key,{input:value,output});return output;
-    };
-  };
   ctx.slots.inject('conversation.view',()=>decorateSlotComponent(ctx.slots,'conversation.view',()=>true,original=>{
     const Original=original.component;
     return function RewindView(props){
-      const state=useStateOf(props.sessionId),useProjection=useMemo(()=>projectionAdapter(props,state),[props.useProjection,state]);
-      const transform=useMemo(()=>{const cache=new WeakMap();return snapshot=>({...snapshot,navigation:{...snapshot.navigation,items:()=>{const items=snapshot.navigation.items();if(!cache.has(items))cache.set(items,items.filter(t=>!state.hiddenTurns?.includes(t.turn)));return cache.get(items);}}});},[state]);
+      const state=useStateOf(props.sessionId),useProjection=useMemo(()=>projectionAdapter(props.useProjection,state),[props.useProjection,state]);
+      const transform=useMemo(()=>{const cache=new WeakMap(),hiddenTurns=new Set(state.hiddenTurns);return snapshot=>({...snapshot,navigation:{...snapshot.navigation,items:()=>{const items=snapshot.navigation.items();if(!cache.has(items))cache.set(items,items.filter(t=>!hiddenTurns.has(t.turn)));return cache.get(items);}}});},[state]);
       const useChat=selector=>props.useChat(snapshot=>selector(transform(snapshot)));
       return <Original {...props} useProjection={useProjection} useChat={useChat}/>;
     };
   }));
   ctx.slots.inject('conversation.composer.dock',()=>decorateSlotComponent(ctx.slots,'conversation.composer.dock',()=>true,original=>{
     const Original=original.component;
-    return function RewindStats(props){const state=useStateOf(props.sessionId),useProjection=useMemo(()=>props.useProjection?projectionAdapter(props,state):undefined,[props.useProjection,state]);return <Original {...props} {...(useProjection?{useProjection}:{})}/>;};
+    return function RewindStats(props){const state=useStateOf(props.sessionId),useProjection=useMemo(()=>props.useProjection?projectionAdapter(props.useProjection,state):undefined,[props.useProjection,state]);return <Original {...props} {...(useProjection?{useProjection}:{})}/>;};
   }));
   ctx.slots.inject('conversation.chat.flow',()=>decorateSlotComponent(ctx.slots,'conversation.chat.flow',()=>true,original=>{
     const Original=original.component;
     return function RewindFlow(props){
       const state=useStateOf(props.sessionId),nodes=props.useChat(s=>s.nodes),ranges=state.hiddenRanges;
+      const index=useMemo(()=>visibilityIndex(state),[state]);
       const useChatGroup=(key,selector)=>props.useChatGroup(key,group=>{
-        return selector(visibleGroup(group,nodes,state));
+        return selector(visibleGroup(group,nodes,state,index));
       });
-      const entries=ranges.length?props.entries.filter(e=>e.kind!=='node'||!hiddenNode(nodes.get(e.key),state)):props.entries;
+      const entries=ranges.length?props.entries.filter(e=>e.kind!=='node'||!hiddenNode(nodes.get(e.key),state,index)):props.entries;
       return <Original {...props} entries={entries} useChatGroup={useChatGroup}/>;
     };
   }));
@@ -66,11 +59,12 @@ export function install(ctx){
       return()=>{clearTimeout(timer);unsub();};},[id]);
     useLayoutEffect(()=>{
       let queued=false,disposed=false;
+      const concealed=rangeMembership(state.hiddenRanges);
       const scan=()=>{queued=false;if(disposed)return;const found=[];
         for(const row of document.querySelectorAll('[data-chat-anchor-key][data-chat-flow-kind="user"],[data-chat-anchor-key][data-chat-flow-kind="steering"]')){
           if(row.closest('[data-conversation-session]')?.dataset.conversationSession!==id)continue;
           const node=nodesRef.current.get(row.dataset.chatAnchorKey),seq=node?.data?.seq??node?.anchorSeq,container=row.querySelector('[data-clock="start"]');
-          if(container&&Number.isSafeInteger(seq)&&!contains(state.hiddenRanges,seq))found.push({container,seq});
+          if(container&&Number.isSafeInteger(seq)&&!concealed(seq))found.push({container,seq});
         }
         setTargets(old=>old.length===found.length&&old.every((x,i)=>x.container===found[i].container&&x.seq===found[i].seq)?old:found);
       };

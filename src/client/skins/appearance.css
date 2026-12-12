@@ -83,3 +83,21 @@ html[data-omd-custom][data-omd-reduce-effects] [data-composer-card] { backdrop-f
 }
 
 .omd-custom-reset { flex: none; white-space: nowrap; }
+
+.omd-native-select-value .omd-theme-use { display: none; }
+.omd-appearance .omd-appearance-row > .omd-native-select {
+  flex: 0 1 auto; width: auto; justify-content: flex-end; max-width: min(65%, 320px);
+}
+.omd-appearance .omd-appearance-row .omd-native-select-value { text-overflow: ellipsis; }
+.omd-appearance .omd-appearance-row input[type=file] {
+  width: auto; min-width: 0; max-width: min(55%, 260px); text-overflow: ellipsis;
+}
+.omd-appearance input[type=file]::file-selector-button {
+  border: 1px solid var(--omd-border,var(--dsw-alias-border-l1)); border-radius: 6px;
+  padding: 5px 9px; background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+@media (max-width: 600px) {
+  .omd-appearance .omd-appearance-row .omd-native-select button[aria-haspopup="menu"] { min-height: 34px; }
+  .omd-appearance .omd-appearance-row input[type=file] { max-width: 100%; }
+  .omd-appearance .omd-appearance-row > span:has(small) { flex: 1 1 100px; min-width: 0; }
+}

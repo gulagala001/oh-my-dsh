@@ -21,7 +21,7 @@ export function createHostAdapter(hub) {
     return { available, usable: available - headroom, used: hub.bc?.effectiveTokens(session, hostTokens) ?? hostTokens };
   };
   return {
-    measureContext,
+    measureContext, monotoneTextBudget: true,
     routeStamp(request) { return hub.ctx.tokenMeter?.routeStamp?.(request) ?? null; },
     measureRequest(request) { return measureRequest(request, requestPricing(hub.ctx.llm, request)); },
     inputLimit(session, request, limit = Infinity) {

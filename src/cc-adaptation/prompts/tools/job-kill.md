@@ -1,1 +1,2 @@
-Cancel a background job using its `job_id`. Inspect the returned status rather than assuming cancellation has already finished. For a continuable subagent's current turn, use `interrupt_agent` with its agent id instead.
+Request cancellation by `job_id`. Inspect the returned status to confirm whether the job has stopped.
+Use `interrupt_agent` with the agent id to stop a continuable agent's current turn.

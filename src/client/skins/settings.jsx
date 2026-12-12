@@ -57,13 +57,13 @@ function AppearanceSettings({ runtime }) {
   return <AppearanceDrafts.Provider value={drafts}>{layout === MATERIAL_LAYOUT ? <MaterialAppearance {...{ runtime, state, act, importFile, error }}/>
     : layout === 'codex-desktop' ? <CodexAppearance {...{ runtime, state, act, importFile, error }}/>
     : <section className="tx-app tx-recommended omd-appearance">
-    <div className="tx-recommended-heading"><div><h2>外观</h2><p>主题即时生效，保存在当前浏览器。明暗模式与通用设置保持同步。</p></div></div>
+    <div className="tx-recommended-heading"><div><h2>外观</h2><p>切换主题后立即生效，偏好保存在当前浏览器。</p></div></div>
     {(error || state.error) && <p className="omd-appearance-error" role="alert">{error || state.error}</p>}
     <label className="omd-appearance-row">主题<ThemeSelect {...{ runtime, state, act }}/></label>
     <label className="omd-appearance-row">明暗模式<AppearanceSelect {...{ runtime, act }}/></label>
     <label className="omd-appearance-row"><span>降低透明与动态效果</span><EffectsToggle {...{ runtime, state, act }}/></label>
     <label className="omd-appearance-row">导入主题<ThemeImport importFile={importFile}/></label>
-    <p className="omd-appearance-help">选择 .omd-skin.json 文件；导入同一主题会更新已有版本。</p>
+    <p className="omd-appearance-help">选择 .omd-skin.json 文件。再次导入同一主题会更新已有版本。</p>
     <div className="omd-appearance-actions"><ThemeActions {...{ runtime, state, act }}/></div>
     <Personalization {...{ runtime, state, act }}/>
   </section>}</AppearanceDrafts.Provider>;

@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
+import { unpackReport } from './npm-pack.mjs';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
 import { checkLinks, inside } from './check-offline.mjs';
+import { prepareVendorInputs } from './vendor-inputs.mjs';
 import { prepareSdk } from './prepare-host-sdk.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -43,7 +45,8 @@ export async function prepareOffline(destination, source = root) {
   try {
     // Reuse npm's actual release inventory. Never copy data, credentials,
     // ignored handoff notes, or the preparing computer's node_modules.
-    const [packed] = JSON.parse(run(packageCommand('npm'), ['pack', '--dry-run', '--json', '--ignore-scripts'], source));
+    prepareVendorInputs(source);
+    const packed = unpackReport(run(packageCommand('npm'), ['pack', '--dry-run', '--json', '--ignore-scripts'], source));
     for (const file of packed.files) {
       const target = resolve(staging, file.path);
       if (!inside(staging, target)) throw new Error('发行文件越过离线目录：' + file.path);
@@ -64,6 +67,7 @@ export async function prepareOffline(destination, source = root) {
     run(packageCommand('pnpm'), ['install', '--frozen-lockfile']);
     console.log('构建离线插件…');
     run(process.execPath, ['scripts/build.mjs']);
+    await rm(join(staging, '.cache/dsh-inputs'), { recursive: true });
     await rm(join(staging, classic));
     await rm(join(staging, 'vendor/opencu/lib/client.factory.mjs'));
     // Exercise real entry imports against the pinned SDK before removing its

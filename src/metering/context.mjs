@@ -1,4 +1,5 @@
-import { canonicalHeader, deriveEventMessage, isSurfaceEvent, headerEquals } from '@deepseek-ai/dsh-session';
+import { deriveEventMessage, isSurfaceEvent } from '@deepseek-ai/dsh-session';
+import { canonicalHeader, headerEquals } from '../session-api.mjs';
 import { lastAssistantStreamChunk } from '@deepseek-ai/dsh-llm';
 import { planSurfaceTokens, commitSurfaceTokens, priceSurface } from '../../lib/host/token-meter-core.mjs';
 import { estimateToolsTokens, ESTIMATOR_VERSION } from './estimate.mjs';

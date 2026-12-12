@@ -89,9 +89,9 @@ export function createPromptOptimizer(ctx, hub, { timeoutMs = 120000 } = {}) {
   } };
 }
 
-export async function handlePromptOptimizerApi({ ctx, service, req, res, url, getSession, send }) {
+export async function handlePromptOptimizerApi({ ctx, peer, service, req, res, url, getSession, send }) {
   if (url.pathname !== '/oh-my-dsh/api/prompt-optimizer') return false;
-  if (rejectUntrusted(ctx, req, res)) return true;
+  if (rejectUntrusted(ctx, req, res, peer)) return true;
   if (req.method !== 'POST') { send(res, 405, { error: '请使用 POST' }); return true; }
   let session;
   try { session = getSession(); } catch { /* A missing or unreadable session has the same public outcome. */ }

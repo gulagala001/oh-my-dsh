@@ -107,7 +107,7 @@ export async function legacySettings(ctx, namespace, schema, aliases = []) {
       try { return bytes(marker); } catch (error) { if (error.code === 'EISDIR') return undefined; throw error; }
     };
     const equalBytes = (left, right) => left === null ? right === null : Buffer.isBuffer(left) && Buffer.isBuffer(right) && left.equals(right);
-    const dependenciesAvailable = () => available(attempt.loader, ctx.root.get('loader'))
+    const dependenciesAvailable = () => available(attempt.loader, (ctx[Symbol.for('cordis.root')] ?? ctx.root).get('loader'))
       && available(attempt.editor, ctx.get('configEditor')) && available(attempt.settings, ctx.get('settings'))
       && (attempt.hmr.implementation === undefined || available(attempt.hmr, ctx.get('hmr')) && !attempt.hmr.implementation.closing);
     const checkAttempt = () => {
@@ -124,7 +124,7 @@ export async function legacySettings(ctx, namespace, schema, aliases = []) {
       // IO, remaining commits, receipt failures and done failures stay visible.
       if (active() || !['queued', 'candidate'].includes(attempt.phase) || error?.code !== undefined) return false;
       try {
-        const loaderLive = available(attempt.loader, ctx.root.get('loader'));
+        const loaderLive = available(attempt.loader, (ctx[Symbol.for('cordis.root')] ?? ctx.root).get('loader'));
         const loaderGuard = error instanceof TypeError && error.message === "Cannot read properties of undefined (reading 'entries')"
           && (!loaderLive || attempt.phase === 'queued' && !available(attempt.editor, ctx.get('configEditor')));
         if (attempt.phase === 'candidate' && (loaderLive || !loaderGuard)) return false;
@@ -153,7 +153,7 @@ export async function legacySettings(ctx, namespace, schema, aliases = []) {
     // HMR/file-lock queue; do not wrap edit in a nested exclusive transaction.
     persistence = (async () => {
       checkActive();
-      attempt.loader = capture(ctx.root.get('loader'));
+      attempt.loader = capture((ctx[Symbol.for('cordis.root')] ?? ctx.root).get('loader'));
       attempt.editor = capture(ctx.get('configEditor'));
       attempt.settings = capture(ctx.get('settings'));
       attempt.hmr = capture(ctx.get('hmr'));

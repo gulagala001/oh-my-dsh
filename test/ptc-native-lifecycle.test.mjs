@@ -39,7 +39,7 @@ async function fixture(t, executionMode = 'per-call', adaptive = false) {
   const call = (code, extras = {}) => ctx.tools.execute({ calls: [{ type: 'tool-call', name: 'run_code', arguments: JSON.stringify({ code, description: 'Native regression', ...extras.arguments }), id: `native-${++sequence}` }],
     agent, signal: extras.signal ?? new AbortController().signal }).then(batch => batch.results[0].result);
   t.after(async () => { for (const gate of gates) gate.resolve(); await ctx.fiber.dispose(); await rm(directory, { recursive: true, force: true }); });
-  return { ctx, directory, call, probes: () => probes, gates };
+  return { ctx, agent, directory, call, probes: () => probes, gates };
 }
 
 test('real Node PTC preserves results, failures, timeout, cancellation and recovery', async t => {
@@ -61,18 +61,23 @@ test('real Node PTC preserves results, failures, timeout, cancellation and recov
 
 test('a real exited process with a stalled exit receipt cannot silence the parent result', async t => {
   const f = await fixture(t), gate = Promise.withResolvers(); f.gates.push(gate);
+  // Allow cold process startup under load. The observed stall must begin
+  // after real exit, with the same bound on time beyond the outer budget.
+  const timeoutMs = 1500;
+  let exited = false;
   const subprocess = f.ctx.subprocess[symbols.original] ?? f.ctx.subprocess, spawn = subprocess.spawn;
   subprocess.spawn = function (spec) {
     const handle = spawn.call(this, spec), wait = handle.waitForExit;
-    handle.waitForExit = async (...args) => { const result = await wait(...args); await gate.promise; return result; };
+    handle.waitForExit = async (...args) => { const result = await wait(...args); exited = true; await gate.promise; return result; };
     return handle;
   };
-  const pending = f.call('const fs = await import("node:fs/promises"); await fs.writeFile("pid.txt", String(process.pid)); return await tools.probe({});');
-  const result = await Promise.race([pending, delay(1200).then(() => 'hung')]);
+  const pending = f.call('const fs = await import("node:fs/promises"); await fs.writeFile("pid.txt", String(process.pid)); return await tools.probe({});', { arguments: { timeoutMs } });
+  const result = await Promise.race([pending, delay(timeoutMs + 700).then(() => 'hung')]);
   // Restore/settle even in the negative control so teardown remains real.
   subprocess.spawn = spawn; gate.resolve();
   assert.notEqual(result, 'hung', 'the worker already exited, but its native cleanup suppressed the terminal result');
   assert.equal(result.isError, true); assert.equal(result.error.info.code, 'OMD_PTC_TIMEOUT');
+  assert.equal(exited, true, 'worker must have exited before the parent timed out');
   const pid = Number(await readFile(join(f.directory, 'pid.txt'), 'utf8'));
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   await delay(25);
@@ -83,17 +88,28 @@ test('retained PTC variables survive ordinary calls and clear on timeout as in t
   const f = await fixture(t, 'persistent-in-memory');
   assert.equal((await f.call('let kept = 40; console.log(kept);')).isError, false);
   assert.match((await f.call('console.log(kept + 2);')).content[0].text, /42/);
-  assert.equal((await f.call('await new Promise(() => {});', { arguments: { timeoutMs: 100 } })).isError, true);
-  await delay(25);
+  const result = await f.call('await new Promise(() => {});', { arguments: { timeoutMs: 100 } });
+  assert.equal(result.isError, true);
+  const processOwner = f.ctx.subprocess[symbols.original] ?? f.ctx.subprocess;
+  if (result.error.info?.cleanupPending) {
+    const blocked = await f.call('console.log(kept);');
+    assert.equal(blocked.error.info.code, 'OMD_PTC_CLEANUP_PENDING');
+  }
+  // The native interrupt grace is distinct from pipe drain grace. Observe
+  // actual retirement before asking the runtime for a fresh environment.
+  const deadline = performance.now() + 8000;
+  while (processOwner.live.size && performance.now() < deadline) await delay(20);
+  assert.equal(processOwner.live.size, 0);
   assert.match((await f.call('console.log(typeof kept);')).content[0].text, /undefined/);
 });
 
 for (const mode of ['per-call', 'persistent-in-memory']) test(`adaptive default budgets share native cancellation and explicit limits (${mode})`, async t => {
   const f = await fixture(t, mode, true);
+  let arrived;
   f.ctx.tools.register({ name: 'slow', description: 'Synthetic delayed operation with a declared millisecond budget',
     parameters: { type: 'object', properties: { timeoutMs: { type: 'number' }, delayMs: { type: 'number' } }, required: ['timeoutMs', 'delayMs'] },
     output: { schema: { type: 'number' }, render: (_args, value) => [{ type: 'text', text: String(value) }] },
-    async execute(args, exec) { await delay(args.delayMs, null, { signal: exec.signal }); return args.delayMs; } });
+    async execute(args, exec) { arrived?.resolve(); await delay(args.delayMs, null, { signal: exec.signal }); return args.delayMs; } });
   f.ctx.tools.register({ name: 'budget', description: 'Current real execution budget', parameters: { type: 'object', properties: {} },
     output: { schema: { type: 'object' }, render: (_args,value)=>[{type:'text',text:JSON.stringify(value)}] }, execute: currentPtcBudget });
   const output = mode === 'per-call' ? 'return await tools.budget({});' : 'console.log(JSON.stringify(await tools.budget({})));';
@@ -106,7 +122,19 @@ for (const mode of ['per-call', 'persistent-in-memory']) test(`adaptive default 
   assert.equal(explicit.isError,true);assert.match(JSON.stringify(explicit),/explicit|150ms|150\)/);
   const capped = await f.call('await tools.slow({timeoutMs:5000,delayMs:2000});');
   assert.equal(capped.isError,true);assert.match(JSON.stringify(capped),/1500/);
-  const stop=new AbortController(), cancelled=f.call('await tools.slow({timeoutMs:900,delayMs:650});',{signal:stop.signal});
-  setTimeout(()=>stop.abort({kind:'user'}),80);assert.equal((await cancelled).isError,true);
-  assert.equal((f.ctx.subprocess[symbols.original] ?? f.ctx.subprocess).live.size,0);
+  const stop = new AbortController(), retained = mode === 'persistent-in-memory';
+  arrived = Promise.withResolvers();
+  const cancelled = f.call((retained ? 'let beforeStop = 41; ' : '') + 'await tools.slow({timeoutMs:900,delayMs:650});', { signal: stop.signal });
+  await Promise.race([arrived.promise, cancelled.then(() => assert.fail('program stopped before nested dispatch'))]);
+  stop.abort({ kind: 'user' });
+  const result = await cancelled;
+  assert.equal(result.isError, true);
+  const processOwner = f.ctx.subprocess[symbols.original] ?? f.ctx.subprocess;
+  if (retained) {
+    assert.match(JSON.stringify(result.content), /retained variables were preserved/);
+    assert.equal(processOwner.live.size, 1);
+    assert.match((await f.call('console.log(beforeStop + 1);')).content[0].text, /42/);
+    await f.ctx.ptcRuntime.release(f.agent);
+  }
+  assert.equal(processOwner.live.size, 0);
 });

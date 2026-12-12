@@ -1,13 +1,14 @@
-import { inputBoundaries, expandedRanges } from './boundary.mjs';
+import { inputBoundaries, expandedRanges, rangeMembership } from './boundary.mjs';
 import { readNativeSession } from './session-read.mjs';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
-import { appendPluginRecord } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord } from './session-api.mjs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Store, hash, lease, TOOL_LOCK_WAIT_MS, isLockFailure } from './store.mjs';
 import { Files, difference, equal, projectChanges } from './files.mjs';
-import { eventsOf, snapshot, beforeMessage, userTarget, prepareReplay, appendPrepared, hidden, mergeRanges } from './conversation.mjs';
+import { eventsOf, snapshot, beforeMessage, userTarget, prepareReplay, appendPrepared, mergeRanges } from './conversation.mjs';
 
+const checkpointAt = (state, id) => Object.hasOwn(state.checkpoints, id) ? state.checkpoints[id] : undefined;
 const CAPTURE_MS = 4000;
 const RETRY_MS = 30000;
 import { tracksWorkspaceTool } from './tool-tracking.mjs';
@@ -37,8 +38,9 @@ export class RewindEngine {
     if(owner.id!==agent.id)return;
     await this.store.lock(s.id,async()=>{
       let st=await this.store.load(s.id);if(st.journal)throw Error('存在未完成的撤回，请先恢复');
-      const pending=messages.filter(m=>m.source?.kind==='user'&&!st.checkpoints[m.id]);
+      const pending=messages.filter(m=>m.source?.kind==='user'&&!checkpointAt(st, m.id));
       if(!pending.length)return;
+      st.checkpoints = Object.assign(Object.create(null), st.checkpoints);
       // A message checkpoint only anchors the change log. File bytes are saved
       // immediately before tools can modify them, so plain chat costs no scan.
       try {const root=await this.root(s,signal);for(const e of pending)st.checkpoints[e.id]={root,coverage:'跟踪工具执行期间的文件变化；Git 忽略规则生效，不包含 .git、node_modules 或符号链接指向的外部内容。',changeIndex:st.changes.length,createdAt:Date.now()};}
@@ -124,12 +126,13 @@ export class RewindEngine {
   }
   state(st,events=this.ctx.sessions.get(st.id)?.snapshotEvents()||[]){
     const internal=st.internalRanges||[],ranges=expandedRanges(events,st.hiddenRanges);
+    const maintenance = rangeMembership(internal), concealed = rangeMembership(ranges);
     const maintenanceTurns=[],hiddenTurns=[],hiddenStepSeqs=new Set();
     let maintenanceSteps=0;
-    for(const e of events){
-      if(e.type==='turn/start'){if(hidden(internal,e.seq))maintenanceTurns.push(e.data.turn);if(hidden(ranges,e.seq))hiddenTurns.push(e.data.turn);}
-      if(e.type==='step/start'&&hidden(internal,e.seq))maintenanceSteps++;
-      if(e.type==='step/start'&&hidden(ranges,e.seq))hiddenStepSeqs.add(e.seq);
+    if (internal.length || ranges.length) for(const e of events){
+      if(e.type==='turn/start'){if(maintenance(e.seq))maintenanceTurns.push(e.data.turn);if(concealed(e.seq))hiddenTurns.push(e.data.turn);}
+      if(e.type==='step/start'&&maintenance(e.seq))maintenanceSteps++;
+      if(e.type==='step/start'&&concealed(e.seq))hiddenStepSeqs.add(e.seq);
     }
     return {revision:st.revision,hiddenRanges:ranges,hiddenTurns:[...new Set(hiddenTurns)],hiddenSteps:hiddenStepSeqs.size,maintenanceTurns:maintenanceTurns.length,maintenanceSteps,undoAvailable:st.undo.length>0,busy:!!st.journal,warning:st.warning||null,skipped:st.skipped??[],pendingDraft:st.pendingDraft||null};
   }
@@ -148,16 +151,17 @@ export class RewindEngine {
       // Agent or scanning the workspace. Bound both response size and UI rows.
       const events=this.ctx.sessions.get(id)?.snapshotEvents()??(await readNativeSession(this.ctx, id)).events;
       const st=await this.store.load(id),items=[];
+      const concealed = rangeMembership(st.hiddenRanges);
       for(let i=events.length-1;i>=0;i--){
         const e=events[i];
-        if(e.seq>=(before??Infinity)||e.type!=='user/message'||e.data.source?.kind!=='user'||hidden(st.hiddenRanges,e.seq))continue;
+        if(e.seq>=(before??Infinity)||e.type!=='user/message'||e.data.source?.kind!=='user'||concealed(e.seq))continue;
         if(items.length===100)return {items,before:items.at(-1).seq};
         let text='';
         for(const block of e.data.content){
           text+=(block.type==='text'?block.text:block.attachment?.name||'').slice(0,240-text.length)+' ';
           if(text.length>=240)break;
         }
-        const checkpoint=st.checkpoints[e.data.id];
+        const checkpoint=checkpointAt(st, e.data.id);
         items.push({seq:e.seq,text:text.trim().replace(/\s+/g,' ')||'（附件消息）',conversationOnly:!checkpoint||!!checkpoint.error});
       }
       return {items,before:null};
@@ -169,7 +173,8 @@ export class RewindEngine {
     return this.store.lock(id,async()=>{
       const s=this.session(id);let st=await this.store.load(id);
       const base=undo?st.undo.at(-1):null;if(undo&&!base)throw Error('没有可撤销的撤回');
-      const target=undo?null:userTarget(s,seq,st.hiddenRanges),checkpoint=undo?null:st.checkpoints[s.eventAt(seq)?.data.id];
+      const concealed = rangeMembership(st.hiddenRanges);
+      const target=undo?null:userTarget(s,seq,st.hiddenRanges),checkpoint=undo?null:checkpointAt(st, s.eventAt(seq)?.data.id);
       const boundary=undo?undefined:inputBoundaries(eventsOf(s)).get(seq)??seq;
       const warnings=['已发送消息、网站操作、数据库和其他外部副作用不会被撤销。'];
       warnings.push('临时浏览器配置、缓存和锁文件不参与撤回或撤销；项目文件仍按备份检查。');
@@ -177,7 +182,7 @@ export class RewindEngine {
       if(undo){
         root=base.root;
         // Do not erase a newer conversation when undo is invoked after continuing work.
-        const newer=eventsOf(s).some(e=>e.seq>base.endSeq&&e.type==='user/message'&&e.data.source?.kind==='user'&&!hidden(st.hiddenRanges,e.seq));
+        const newer=eventsOf(s).some(e=>e.seq>base.endSeq&&e.type==='user/message'&&e.data.source?.kind==='user'&&!concealed(e.seq));
         if(newer)reason='撤回后已有新消息；请先撤回这些新消息，再撤销上一次撤回。';
         changes=projectChanges(base.changes).map(c=>({path:c.path,before:c.after,after:c.before}));
       }else{
@@ -199,7 +204,7 @@ export class RewindEngine {
           changes=[...map.values()].filter(c=>!equal(c.before,c.after));
         }
       }
-      if(!undo&&eventsOf(s).some(e=>e.seq>=boundary&&e.type==='plugin:dsh-rewind-plus/backup-gap'&&!hidden(st.hiddenRanges,e.seq)))fileReason='这一段有文件变化未能完整备份';
+      if(!undo&&eventsOf(s).some(e=>e.seq>=boundary&&e.type==='plugin:dsh-rewind-plus/backup-gap'&&!concealed(e.seq)))fileReason='这一段有文件变化未能完整备份';
       // Stopping an idle conversation cannot repair a file conflict or a gap.
       // Keep that action tied to the actual owner, not to any failed preview.
       const canStop=this.ctx.agents.list().some(a=>a.status==='running'&&this.owner(a).id===id);
@@ -318,7 +323,7 @@ export class RewindEngine {
     }
     if(!op&&st.journal){op={recovery:true,start:agent.session.seq,queue:new Map(),resolve:()=>{},reject:()=>{}};this.operations.set(agent.id,op);}
     if(!op||op.consumed&&op.turn!==turn||op.executing){
-      if (this.owner(agent)===agent && (st.journal || messages.some(m=>m.source?.kind==='user'&&!st.checkpoints[m.id]))) {
+      if (this.owner(agent)===agent && (st.journal || messages.some(m=>m.source?.kind==='user'&&!checkpointAt(st, m.id)))) {
         try{await protect(()=>this.checkpoint(agent,messages,payload.signal));}
         catch(error){if(payload.signal?.aborted||st.journal)throw error;this.backupGap(agent,error);}
       }
@@ -367,7 +372,7 @@ export class RewindEngine {
         if(plan.undo)after.undo.pop();else {after.undo.push({...previous,endSeq});if(after.undo.length>20)after.undo.shift();}
         // Drop reverted mutations from subsequent plans; undo reinstates them from a durable saved stack.
         if(plan.undo){after.changes=st.undo.at(-1).previousChanges;after.checkpoints=st.undo.at(-1).previousCheckpoints;}
-        else {after.undo.at(-1).previousChanges=structuredClone(st.changes);after.undo.at(-1).previousCheckpoints=structuredClone(st.checkpoints);after.changes=st.changes.slice(0,st.checkpoints[s.eventAt(plan.target.seq)?.data.id]?.changeIndex??st.changes.length);}
+        else {after.undo.at(-1).previousChanges=structuredClone(st.changes);after.undo.at(-1).previousCheckpoints=structuredClone(st.checkpoints);after.changes=st.changes.slice(0,checkpointAt(st, s.eventAt(plan.target.seq)?.data.id)?.changeIndex??st.changes.length);}
         after.pendingDraft={id:plan.id,draft:plan.undo?previousDraft(st.undo.at(-1)):plan.target};
         st.journal={id:plan.id,nativeStart:operation.start,root:plan.root,changes,context:previous.context,metadata:previous.metadata,after};await this.store.save(st);
         const restoredFiles=await this.files.restoreAvailable(plan.root,changes);
@@ -394,7 +399,15 @@ export class RewindEngine {
   async recover(s,st,activeTurn=false,locked=false){
     const j=st.journal;if(!j)return;
     const committed=eventsOf(s).some(e=>e.type==='plugin:dsh-rewind-plus/commit'&&e.data.id===j.id);
-    if(committed){await this.flush(s);j.after.journal=null;await this.store.save(j.after);return;}
+    // Publish the receipt only after both stores acknowledge it. On failure
+    // the same in-memory state can retry without appending any event twice.
+    const publish = async value => {
+      await this.flush(s);
+      const settled = { ...value, journal: null };
+      await this.store.save(settled);
+      Object.assign(st, settled);
+    };
+    if (committed) return publish(j.after);
     if(!locked){
       let release;
       if(j.changes.length)try{
@@ -411,10 +424,13 @@ export class RewindEngine {
         st.warning=`中断操作已恢复，${st.skipped.length} 个文件保留现状。`;
       }
       const replay=prepareReplay(s,j.context,this.projections(),activeTurn);appendPrepared(s,replay);
-    if(j.metadata.cwd)s.append('working-directory/change',{cwd:j.metadata.cwd});s.append('plan/mode',{active:j.metadata.plan});
+      if (j.metadata.cwd) s.append('working-directory/change', { cwd: j.metadata.cwd });
+      s.append('plan/mode', { active: j.metadata.plan });
       appendPluginRecord(s,'plugin:dsh-rewind-plus/recovered',{id:j.id});
     }
-    const internal={start:j.nativeStart,end:recovered?.seq??s.seq-1};st.hiddenRanges=mergeRanges([...st.hiddenRanges,internal]);st.internalRanges=mergeRanges([...(st.internalRanges||[]),internal]);await this.flush(s);st.journal=null;await this.store.save(st);
+    const internal = { start: j.nativeStart, end: recovered?.seq ?? s.seq - 1 };
+    await publish({ ...st, hiddenRanges: mergeRanges([...st.hiddenRanges, internal]),
+      internalRanges: mergeRanges([...(st.internalRanges ?? []), internal]) });
   }
 }
 function previousDraft(op){return op?.draft || {text:'',attachments:[]};}

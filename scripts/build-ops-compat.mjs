@@ -1,6 +1,7 @@
 // Reproducible compatibility distribution; the upstream native workers remain
 // byte-for-byte unchanged. Never build from latest or relax a host version gate.
 import { execFileSync } from 'node:child_process';
+import { unpackReport } from './npm-pack.mjs';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile, mkdir, mkdtemp, readdir, lstat, rm } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -183,8 +184,8 @@ export function beforeToolResolution(ctx, prepare) {
       "const manifest = readJson(path.join(packageRoot, 'package.json'), 'package manifest', 'package.json');\n            const version = manifest.dshOpsCompatibility?.upstreamVersion ?? manifest.version;"));
     await writeFile(join(root, 'COMPATIBILITY.md'), `# dsh-ops — DSH ${host}\n\n[中文](#中文) · [English](#english)\n\n## 中文\n\ndsh-ops 由 [T-Auto](https://github.com/T-Auto/dsh-ops) 开发。本包基于固定的上游 ${upstream.version}，兼容发行版本为 ${version}，仅适用于 DSH **${host}**。\n\n保留上游的文件、文档、命令、按需工具加载与结果引用能力。PTC 允许宿主在 run_code 外同时提供 job_output、job_list、job_kill、runtime_status；业务工具继续通过 run_code 调用，权限与沙箱仍由宿主管理。普通模式沿用上游工具注册与配置。原生工具替换默认关闭。\n\n从 Oh My DSH 设置的“第三方功能”开启 dsh-ops，或使用匹配宿主的插件管理器安装本固定包。后续上游版本需另行适配，不自动跟随 latest。适配维护：gulagala001。原生 worker、来源回执、上游署名及 MIT / Apache-2.0 许可原样保留。\n\n## English\n\n[dsh-ops by T-Auto](https://github.com/T-Auto/dsh-ops) provides file, document, shell, progressive tool discovery and bounded result capabilities. This distribution pins upstream ${upstream.version}; its package version is ${version}, exclusively for DSH **${host}**.\n\nPTC may expose job_output, job_list, job_kill and runtime_status alongside run_code. Business tools still use run_code under the host permission and sandbox policies. Native mode retains the upstream registrations and settings. Replacing native tools remains disabled by default.\n\nEnable dsh-ops in Oh My DSH settings → Third-party features, or install this fixed package with the matching host plugin manager. New upstream versions require a reviewed update. Compatibility maintainer: gulagala001. Native workers, provenance receipts, attribution and the MIT / Apache-2.0 licenses are preserved.\n`);
     if (JSON.stringify(await files(join(root, 'runtime'))) !== JSON.stringify(native)) throw Error('Native worker bytes or modes changed');
-    const packed = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', output],
-      { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }))[0];
+    const packed = unpackReport(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', output],
+      { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }));
     const forbidden = /(?:^|\/)(?:AGENTS\.md|CLAUDE\.md|PLAN\.md|\.env|\.credentials|\.local|node_modules|test-results)(?:\/|$)|\.log$|发布候选|实现拆解|机制查证|管线分析|windows-verification|schema-measurement|schema-baseline|roadmap\.md|路线图/i;
     if (packed.files.some(file => forbidden.test(file.path))) throw Error('Private files in OPS distribution');
     const target = join(output, packed.filename);

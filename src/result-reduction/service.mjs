@@ -1,9 +1,10 @@
+import { catalogBaseline, catalogSavings } from './catalog-accounting.mjs';
 import { forkParentOf } from '../host/session-fork.mjs';
 import { randomUUID } from 'node:crypto';
-import { appendPluginRecord } from '@deepseek-ai/dsh-session';
-import { ProgramOutputs, programView, recallDisplay } from './program.mjs';
+import { appendPluginRecord } from '../session-api.mjs';
+import { ProgramOutputs, programView, recallDisplay, sessionPrefix, eventKey } from './program.mjs';
 import { emptyOptimization, addOptimization } from './accounting.mjs';
-import { measureRequest, requestPricing } from '../metering/estimate.mjs';
+import { BLOCK_OVERHEAD, measureRequest, requestPricing, textPrefixLength } from '../metering/estimate.mjs';
 import { EvidenceStore, hash } from './evidence.mjs';
 import { reduceText, textOf, readIdentity, referenced, worthwhile, exactDelta, protectedTool } from './reducers.mjs';
 import { freezeMessage, isAgentLoopRequest, markAgentLoopRequest } from '@deepseek-ai/dsh-llm';
@@ -13,7 +14,6 @@ import { hash as contentHash, frozenJsonValue } from './json-metrics.mjs';
 
 const chars = content => content?.reduce((n, b) => n + (b.type === 'text' ? b.text.length : 0), 0) ?? 0;
 const estimate = value => contentTokens(Array.isArray(value) ? value : [typeof value === 'string' ? { type: 'text', text: value } : value]);
-const eventKey = (session, callId) => session.id + ':' + callId;
 const argumentsHash = args => { try { return hash(typeof args === 'string' ? JSON.parse(args) : args); } catch { return null; } };
 
 export class ResultReduction {
@@ -27,7 +27,7 @@ export class ResultReduction {
     this.computerCuts = new Map();
     this.cachedCharacters = 0; this.closed = false;
     this.readViews = new WeakMap();
-    this.programs = new ProgramOutputs(); this.restored = new WeakSet(); this.requestViews = new WeakMap(); this.requestMessages = new WeakMap();
+    this.programs = new ProgramOutputs(); this.lifetimes = new Map(); this.requestViews = new WeakMap(); this.requestMessages = new WeakMap();
     this.decisions = new Map(); this.workMs = new Map(); this.processStartedAt = Date.now(); this.persistenceError = null;
   }
   enabled(session) { return !this.closed && this.hub.config().contextOptimizationEnabled !== false && this.managed(session); }
@@ -62,8 +62,31 @@ export class ResultReduction {
       this.persistenceError = this.hub.monitor.error || '工具优化记录尚未持久化';
     }
   }
+  cacheResult(key, item) {
+    const prev = this.results.get(key);
+    if (prev) this.cachedCharacters -= prev.source.length;
+    this.results.set(key, item);
+    this.cachedCharacters += item.source.length;
+    while (this.results.size > 2048 || this.cachedCharacters > 32 * 1024 * 1024) {
+      const oldest = this.results.keys().next().value;
+      this.cachedCharacters -= this.results.get(oldest).source.length; this.results.delete(oldest);
+    }
+  }
+  lifetime(id) {
+    // Deleting the token on release invalidates in-flight reads and writes, even
+    // if another agent immediately reopens the same session.
+    if (!this.lifetimes.has(id)) this.lifetimes.set(id, new WeakSet());
+    return this.lifetimes.get(id);
+  }
   async restore(session, signal) {
-    if (this.restored.has(session) || !this.enabled(session)) return;
+    signal?.throwIfAborted();
+    if (!this.enabled(session)) return;
+    const lifetime = this.lifetime(session.id);
+    if (lifetime.has(session)) return;
+    const current = () => {
+      signal?.throwIfAborted();
+      return this.lifetimes.get(session.id) === lifetime;
+    };
     for (const event of session.snapshotEvents()) {
       if (event.type === 'plugin:oh-my-dsh/tool-optimization' && event.data?.sessionId === session.id && event.data?.version === 1) {
         this.indexRecord(session, event.data); continue;
@@ -78,16 +101,20 @@ export class ResultReduction {
       catch (error) { this.persistenceError = error.message; }
     }
     const ancestors = await this.ancestors(session, signal);
+    if (!current()) return;
     const records = await this.evidence.list(session, ancestors, signal);
+    if (!current()) return;
     for (const record of records.slice(-2048)) {
       signal?.throwIfAborted();
-      if (this.results.has(eventKey(session, record.callId)) || this.cachedCharacters + record.characters > 32 * 1024 * 1024) continue;
+      const key = eventKey(session, record.callId);
+      if (this.results.has(key) || this.cachedCharacters + record.characters > 32 * 1024 * 1024) continue;
       const source = await this.evidence.text(record, signal);
-      this.results.set(eventKey(session, record.callId), { record, source, callId: record.callId, name: record.tool,
+      if (!current()) return;
+      if (this.results.has(key) || this.cachedCharacters + source.length > 32 * 1024 * 1024) continue;
+      this.cacheResult(key, { record, source, callId: record.callId, name: record.tool,
         sessionId: session.id, committed: true, finalHash: record.contentHash, readKey: record.readKey, elapsedMs: 0 });
-      this.cachedCharacters += source.length;
     }
-    this.restored.add(session);
+    lifetime.add(session);
   }
   refsFor(session, seqs) {
     const refs = new Set();
@@ -134,17 +161,19 @@ export class ResultReduction {
   release(id) {
     if (id === undefined) this.closed = true;
     this.programs.release(id);
-    if (id !== undefined) this.restored.delete(this.ctx.sessions.get(id));
+    if (id === undefined) this.lifetimes.clear(); else this.lifetimes.delete(id);
     if (id === undefined) { this.decisions.clear(); this.workMs.clear(); } else { this.decisions.delete(id); this.workMs.delete(id); }
     const owns = item => id === undefined || item.sessionId === id;
     // A prepared reference may already be on its way to the native log. Keep
     // its write-ahead metadata so a later read can finish the durable commit.
     for (const [token, item] of this.pending) if (owns(item)) this.pending.delete(token);
     for (const [key, item] of this.results) if (owns(item)) { this.cachedCharacters -= item.source.length; this.results.delete(key); }
-    for (const calls of [this.recallCalls, this.discoveryCalls]) for (const key of calls) if (id === undefined || key.startsWith(id + ':')) calls.delete(key);
-    if (id === undefined) { this.visible.clear(); this.computerCuts.clear(); this.metrics.clear(); this.catalogPlans?.clear(); this.readViews = new WeakMap(); this.restored = new WeakSet(); }
+    const prefix = id === undefined ? '' : sessionPrefix(id);
+    for (const calls of [this.recallCalls, this.discoveryCalls]) for (const key of calls) if (key.startsWith(prefix)) calls.delete(key);
+    if (id === undefined) { this.visible.clear(); this.computerCuts.clear(); this.metrics.clear(); this.catalogPlans?.clear(); this.readViews = new WeakMap(); }
     else {
       this.visible.delete(id); this.computerCuts.delete(id);
+      for (const [key, plan] of this.catalogPlans ?? []) if (plan.sessionId === id) this.catalogPlans.delete(key);
       // Persisted request history is independent of the disposed execution.
     }
   }
@@ -180,9 +209,10 @@ export class ResultReduction {
     const started = performance.now();
     if (this.closed) throw Error('上下文优化已停止');
     exec.signal?.throwIfAborted();
-    const record = await this.evidence.save({ sessionId: exec.agent.session.id, callId: exec.callId, tool: exec.name, args: exec.arguments, text, rule, complete, readKey });
-    if (exec.signal?.aborted || this.closed) { await this.evidence.abandon(record.ref); exec.signal?.throwIfAborted(); throw Error('上下文优化已停止'); }
-    this.pending.set(exec.token, { record, sessionId: exec.agent.session.id, name: exec.name, callId: exec.callId, source: text, started });
+    const sessionId = exec.agent.session.id, lifetime = this.lifetime(sessionId);
+    const record = await this.evidence.save({ sessionId, callId: exec.callId, tool: exec.name, args: exec.arguments, text, rule, complete, readKey });
+    if (exec.signal?.aborted || this.lifetimes.get(sessionId) !== lifetime) { await this.evidence.abandon(record.ref); exec.signal?.throwIfAborted(); throw Error('上下文优化已停止'); }
+    this.pending.set(exec.token, { record, sessionId, name: exec.name, callId: exec.callId, source: text, started });
     return record;
   }
   async finish(exec, value) {
@@ -213,7 +243,9 @@ export class ResultReduction {
     const shortenedCandidate = view && worthwhile(text, view.text + ' '.repeat(300));
     if (!readKey && !shortenedCandidate) return retain(view ? 'no-benefit' : 'ineligible');
     const record = await this.archive(exec, text, shortenedCandidate ? view.rule : 'read-baseline', true, readKey);
-    const item = this.pending.get(exec.token); item.readKey = readKey;
+    const item = this.pending.get(exec.token);
+    if (!item) return decision;
+    item.readKey = readKey;
     const shortened = shortenedCandidate ? referenced(view, record) : text;
     if (shortened === text || !worthwhile(text, shortened)) {
       item.proposed = content; item.record = await this.evidence.prepare(record.ref, content);
@@ -221,6 +253,7 @@ export class ResultReduction {
     }
     item.proposed = [{ type: 'text', text: shortened }];
     item.record = await this.evidence.prepare(record.ref, item.proposed);
+    if (!this.pending.has(exec.token)) return decision;
     this.decision(session, 'reduced');
     return { ...decision, content: item.proposed };
   }
@@ -235,12 +268,7 @@ export class ResultReduction {
     if (result.isError || exec.signal.aborted || item.proposed && hash(item.proposed) !== hash(result.content)) { this.track(this.evidence.abandon(item.record.ref)); return; }
     item.finalHash = hash(result.content); item.afterChars = chars(result.content);
     item.elapsedMs = Math.round(performance.now() - item.started);
-    this.results.set(eventKey(exec.agent.session, exec.callId), item);
-    this.cachedCharacters += item.source.length;
-    while (this.results.size > 2048 || this.cachedCharacters > 32 * 1024 * 1024) {
-      const key = this.results.keys().next().value;
-      this.cachedCharacters -= this.results.get(key).source.length; this.results.delete(key);
-    }
+    this.cacheResult(eventKey(exec.agent.session, exec.callId), item);
   }
   event(session, event) {
     if (!['tool/result', 'tool/ptc-dispatch'].includes(event.type)) return;
@@ -306,17 +334,9 @@ export class ResultReduction {
       messages.push(next);
     }
     const projected = changed ? markAgentLoopRequest(Object.freeze({ ...options, messages: Object.freeze(messages) })) : options;
-    let before = { ...options, messages: originals };
-    for (const plan of this.catalogPlans?.values() ?? []) {
-      const system = [typeof options.system === 'string' ? options.system : '', ...options.messages.filter(m=>m.role==='system').map(m=>textOf(m.content) ?? '')].join('\n');
-      if (!system.includes(plan.notice) || (plan.sdk ? !system.includes(plan.sdk) : hash(options.tools ?? []) !== hash(plan.tools))) continue;
-      const restore = text => (plan.sdk ? text.replace(plan.sdk, plan.fullSdk) : text).replace(plan.notice, '');
-      before = { ...before, ...(typeof before.system === 'string' ? { system: restore(before.system) } : {}),
-        tools: plan.fullTools ?? before.tools,
-        messages: before.messages.map(m=>m.role==='system' ? { ...m, content: m.content.map(b=>b.type==='text' ? { ...b, text: restore(b.text) } : b) } : m) };
-      rules.push({ rule: 'scoped-tool-discovery', saved: Math.max(0, measureRequest(before).tokens - measureRequest({ ...options, messages: originals }).tokens), images: 0 });
-      break;
-    }
+    const baseline = { ...options, messages: originals };
+    const before = catalogBaseline(this.catalogPlans, session.id, baseline) ?? baseline;
+    if (before !== baseline) rules.push({ rule: 'scoped-tool-discovery', saved: catalogSavings(before, baseline), images: 0 });
     const pricing = requestPricing(this.ctx.llm, options), grouped = new Map();
     for (const rule of rules) {
       const entry = grouped.get(rule.rule) ?? { rule: rule.rule, saved: 0, images: 0 };
@@ -329,15 +349,11 @@ export class ResultReduction {
     return projected;
   }
   limit(session, requested = 12000, text) {
-    const maximum=Math.max(256,Math.min(48000,requested));
-    if(typeof text!=='string')return maximum;
+    const maximum = Math.max(256, Math.min(48000, requested));
+    if (typeof text !== 'string') return maximum;
     let available;
-    try { available=this.hub.context?.adapter.catalogBudget?.(session); } catch { /* No current model capacity. */ }
-    if(!Number.isFinite(available))return maximum;
-    let low=0,high=Math.min(maximum,text.length);
-    while(low<high){const mid=Math.ceil((low+high)/2);if(estimate([{type:'text',text:text.slice(0,mid)}])<=available)low=mid;else high=mid-1;}
-    if(low>0&&/[\uD800-\uDBFF]/.test(text[low-1]))low--;
-    return low;
+    try { available = this.hub.context?.adapter?.catalogBudget?.(session); } catch { /* No current model capacity. */ }
+    return textPrefixLength(text, maximum, Number.isFinite(available) ? available - BLOCK_OVERHEAD : Infinity);
   }
 }
 
@@ -373,7 +389,7 @@ export function installResultReduction(ctx, hub, managed) {
   }, { global: true });
   ctx.on('llm/stream', async function* (options, next) {
     const session = isAgentLoopRequest(options) && options.sessionId && ctx.sessions.get(options.sessionId);
-    if (!session || !managed(session)) { yield* next(); return; }
+    if (!session || !managed(session) || service.closed) { yield* next(); return; }
     let view = service.requestViews.get(options) ?? service.requestMessages.get(options.messages);
     if (view && view.header !== contentHash([options.system ?? null, options.tools ?? []])) { service.decision(session, 'projection-changed'); view = null; }
     const pricing = requestPricing(ctx.llm, options);
@@ -406,8 +422,10 @@ export function installResultReduction(ctx, hub, managed) {
       }
     } finally {
       if (options.signal?.aborted) row.status = 'cancelled';
-      service.record(session, row);
-      if (row.status === 'success') service.rememberVisible(session, options.messages);
+      if (!service.closed) {
+        service.record(session, row);
+        if (row.status === 'success') service.rememberVisible(session, options.messages);
+      }
     }
   }, { global: true });
   ctx.effect(() => () => { service.release(); return service.settled(); });

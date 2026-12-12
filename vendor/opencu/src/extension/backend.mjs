@@ -561,12 +561,19 @@ export function createExtensionBackend({ server, token, dataDir, pairing, reques
       return { released: failures.length === 0, failures };
     },
     async listDownloads() { await ready; return [...downloads.values()]; },
-    async deliveries() {
+    async deliveries({ id } = {}) {
       await ready;
-      const store = await deliveryStore, retained = await store.list(), records = [];
-      for (const download of downloads.values()) {
-        const existing = retained.find(record => record.sourceId === download.id);
-        if (existing) { records.push(existing); continue; }
+      const store = await deliveryStore, retained = await store.list({ id, sourceId: id }), records = [];
+      const bySource = new Map();
+      for (const record of retained) if (!bySource.has(record.sourceId)) bySource.set(record.sourceId, record);
+      const candidates = id === undefined ? downloads.values() : new Set([downloads.get(id), ...retained.map(row => downloads.get(row.sourceId))]);
+      for (const download of candidates) {
+        if (!download) continue;
+        const existing = bySource.get(download.id);
+        if (existing) {
+          if (id === undefined || existing.id === id) records.push(existing);
+          continue;
+        }
         const error = importErrors.get(download.id);
         records.push({ ...download, status: importing.has(download.id) || download.state === 'in_progress' ? 'pending' : error ? 'unavailable' : 'metadata-only', ...(error ? { error } : {}) });
       }

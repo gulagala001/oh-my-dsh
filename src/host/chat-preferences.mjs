@@ -40,7 +40,7 @@ export async function prepareChatPreferenceMigration(ctx, namespace) {
     await rename(path + '.tmp', path);
   };
   return async () => {
-    await ctx.root.loader.await();
+    await (ctx[Symbol.for('cordis.root')] ?? ctx.root).loader.await();
     if (!journal) {
       const to = transcriptMigration.get(previous);
       journal = to && current() === previous ? { from: previous, to } : { done: true };

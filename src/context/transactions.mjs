@@ -40,10 +40,10 @@ export function createTransaction(session, state, plan, cfg, pairing, pricing = 
       // original remains discoverable through recall(search="evidence").
       output.evidenceRefs = [...refs].slice(0, 16);
     }
-    output.assets = combineAssets(output.assets || [], ...selectedSeqs.map(seq => attachmentsOf(sourceMessage(seq)?.content, session.id, seq)));
+    output.assets = combineAssets(output.assets || [], selectedSeqs.flatMap(seq => attachmentsOf(sourceMessage(seq)?.content, session.id, seq)));
     const content = recordBlocks(output, output.mode), text = recordText(output, output.mode);
     const groups = splitGroups(index.nodes, selectedSeqs, index);
-    const carrierIndex = groups.findIndex(group => session.surface.nodes.indexOf(group[0]) > barrier);
+    const carrierIndex = groups.findIndex(group => index.positions.get(group[0]) > barrier);
     if (carrierIndex < 0) throw Error('摘要需要放在前置 CoT 或首条请求之后，请扩大处理窗口；原文保留');
     const orderedGroups = [groups[carrierIndex], ...groups.filter((_, i) => i !== carrierIndex)];
     const sourceTokens = selectedSeqs.reduce((n, seq) => n + messageTokens(sourceMessage(seq), pricing), 0);
@@ -59,7 +59,7 @@ export function createTransaction(session, state, plan, cfg, pairing, pricing = 
   let traceSlot = structuredClone(resolveTraceSlot(session, state.traceSlot) || state.traceSlot), trace = cfg.traceEnabled ? exposedTrace(session, { maxChars: cfg.traceMaxChars, afterSeq: state.fullCompaction?.throughSeq ?? -1 }) : null;
   if (trace) {
     const slotLive = Boolean(resolveTraceSlot(session, traceSlot));
-    const firstChanged = Math.min(...operations.filter(o => o.kind === 'record').map(o => o.position));
+    const firstChanged = operations.reduce((min, op) => op.kind === 'record' ? Math.min(min, op.position) : min, Infinity);
     const covered = new Set(operations.flatMap(o => o.seqs));
     const anchor = slotLive ? session.eventAt(traceSlot.carrierSeq) : session.surface.nodes.slice(0, firstChanged).map(seq => session.eventAt(seq)).find(e => (actualUser(e) || sourceName(e.data?.source) === 'oh-my-dsh:todo-prefix') && !covered.has(e.seq));
     if (!anchor && !state.fullCompaction) throw new Error('所选摘要之前没有安全的推理承载位置；原文保留。');

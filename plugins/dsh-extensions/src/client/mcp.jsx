@@ -27,7 +27,7 @@ function reason(t, server) {
 export function McpPage() {
   const t = useT(), action = useAction();
   const [search, setSearch] = useState(''), [open, setOpen] = useState(null), [editor, setEditor] = useState(null), [removing, setRemoving] = useState(null), [importing, setImporting] = useState(false);
-  const list = useResource(() => api('/mcp'), []);
+  const list = useResource('/mcp');
   const servers = list.data?.servers ?? [], managed = list.data?.managed ?? [];
   const connecting = servers.some(server => server.enabled || ['starting', 'stopping', 'cleanup-failed'].includes(server.status));
   useEffect(() => {
@@ -41,7 +41,7 @@ export function McpPage() {
     return done;
   };
   const edit = async name => {
-    const server = await action.run(() => api(query('/mcp/server', { name })));
+    const server = await action.run(signal => api(query('/mcp/server', { name }), undefined, signal));
     if (server) setEditor({ previous: name, name, revision: server.revision, raw: server.raw ?? {} });
   };
   const menu = server => [server.configured && { id: 'edit', label: t('edit'), run: () => edit(server.name) },

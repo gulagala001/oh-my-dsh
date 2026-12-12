@@ -32,7 +32,7 @@ function fixture(runtime, team = false) {
   const sections = [{ name: 'oh-my-dsh:persona', text: 'Placeholder' }, { name: 'plan:policy', text: policy },
     ...controls.map(({ name, description }) => ({ name: `tool:${name}`, text: description }))];
   if (runtime) sections.push({ name: 'tools:sdk', text: 'Host SDK' }, { name: 'tools:ptc-only', text: 'SDK tools only' });
-  const assembly = { sections, tools: runtime ? schemas.filter(t => t.name === 'run_code') : schemas };
+  const assembly = { sections: sections.map((section, order) => ({ ...section, order })), tools: runtime ? schemas.filter(t => t.name === 'run_code') : schemas };
   let hook;
   const ctx = {
     systemPrompt: {},
@@ -46,6 +46,9 @@ function fixture(runtime, team = false) {
     const context = { agent: { session: { header: { origin } } } };
     // Modern DSH assembles prompt sections and provider-owned tool declarations separately.
     const presentation = await hook(null, context, async () => ({ sections: assembly.sections }));
+    for (const section of presentation.sections) {
+      assert.ok(Number.isFinite(section.order), 'Session events require a numeric order for ' + section.name);
+    }
     const model = projectToolDeclarations(ctx, { schemas: assembly.tools }, definitions, context);
     return { ...presentation, tools: model.schemas };
   } };
@@ -202,14 +205,14 @@ test('desktop links replace only the desktop citation rule; no dangling constrai
   }
 });
 
-test('actual Native describe-before-assemble ordering preserves discovery and loads server instructions on demand', async () => {
+test('actual Native describe-before-assemble ordering preserves discovery and loads server instructions on demand', async t => {
   const { setPresentedExecutor } = await import('../src/host/prompt-provider.mjs');
   const { installCatalog } = await import('../src/result-reduction/catalog.mjs');
   const definitions = [tool('mcp__fixture__lookup', 'Optional details. '.repeat(200))];
   let hook, executor;
   const server = { name: 'mcp:fixture', text: '### MCP server: fixture\nStart with lookup.' };
   const agent = { session: { header: { origin: 'user' } } };
-  const ctx = { effect() {}, get() {},
+  const ctx = { effect(init) { t.after(init()); }, get() {},
     on: (_name, callback) => { hook = callback; },
     tools: { schemas: () => definitions, get: name => definitions.find(t => t.name === name),
       register: value => definitions.push(value), setExecutor: value => { executor = value; } },

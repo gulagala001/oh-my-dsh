@@ -24,7 +24,7 @@
     "docs/structure.json": "ed0711b97c83f6ba52c939902e2307d117058932bd24f644ab4ba57ca8d30433",
     "docs/usage.md": "11223c450836aa814aafb285358c6ce4543ffa049263e9ec8d47fa02a070c869",
     "docs/usage_EN.md": "3c97280f0ec29306376f63d8236e49f1c201d5bf4a9b8525e4cd853409ff109e",
-    "lib/client.js": "666469c96f6ce6384b136bfbf66383db33a292bd2e9874e8f5fa831362d62405",
+    "lib/client.js": "d3ff197d764a89c845bffeaf6d9280bec915f8bad63e481633c69fe044b244cb",
     "package.json": "9c267f5ba178a5965f573d6a2dbc6970de3cbe76307a35c8d82d03f924bcf543",
     "scripts/build.mjs": "70869d27e396cda01e08625aff9bd24fd856326c8f15cb987276422062fd54cb",
     "scripts/check-docs.mjs": "2592ee148ef6fd0164a0aa2a5be139c490a869b87e2a5d21e34d4defb943588e",
@@ -45,14 +45,42 @@
     "src/client/native-chat.jsx": "51692367b96e83f09504efd4db10d920392ef5a3fda2674aadf0b27d14eab619",
     "src/client/platform-page.jsx": "33e8af6eaa6d48835ee204795387b5c5798e49ebdb39e87498246d1b8bdc1483",
     "src/client/style.css": "2c966607028d135726723cf209814d3abd75673be66fb3aaadb39c3cfa0090e4",
-    "src/client/temporary-ownership.mjs": "5865feb6367aac0803ae5707ffd99e92326f881124017e1a04d26defc18aaf0a",
+    "src/client/temporary-ownership.mjs": "4f971041074a03e61eb865fb8413ff613c30dbe6f30ec8a86bbcc700afc4363e",
     "src/client/temporary-sidebar.jsx": "2011fe0ab9e62fafa62bbe82e79648b5bc31fe9c4c403cf23d8d08bb329a5382",
     "src/client/temporary-web.mjs": "de96a35552983c084c91ffae628ba9330ba698c4e988d5dd178241b8e85b592d",
-    "src/client/window-owner.mjs": "3e4296e26b458740b1511767e24de682ed5855ac9415659bac1e6d37a97a6a25",
-    "src/component-lease.mjs": "1ccf50c63f18923300efab6c9d795ef2d306f8373aa6d34efaa5f2f2c1c1c756",
-    "src/import.mjs": "20520bde14ac07877b85b5a16c5b133a33d9c587999ae5b1c1346014e46edc3b",
-    "src/index.mjs": "4a6e69a24ee13966d7ad7775601b3821108d5a292f0274f9f1a15f2bc4411120",
-    "src/managed-browser.mjs": "926fc33d517da4a4cbb024afea7c7394c8b4be05af4f06a0738800b65b45afde"
+    "src/client/window-owner.mjs": "8fd70a037d11f211c672bfd8d23452869c8a065b41a60fdabefb3d0ede9241a1",
+    "src/component-lease.mjs": "820b4508c8e0768c12d40a3eb6d19502a6aa0c8de28daf58c68ebfabff1f99a7",
+    "src/import.mjs": "c892480919f3110409a92f9a47d5478128093c15844d6f6b4f58e2b3a5dde382",
+    "src/index.mjs": "84d2f37dfbe8a8d01d9d0d97b4ba91c203121f8e03265e7836999f1589986306",
+    "src/managed-browser.mjs": "926fc33d517da4a4cbb024afea7c7394c8b4be05af4f06a0738800b65b45afde",
+    "src/owner-request.mjs": "0218ebd44d39d7609a9b8005177b2198282ee1312029106550ab8db5813b1b8b"
   },
-  "sourceCommit": "24f64c5b1341e20823893530da23e3102dfe2abf"
+  "sourceCommit": "24f64c5b1341e20823893530da23e3102dfe2abf",
+  "adaptations": [
+    {
+      "file": "src/client/window-owner.mjs",
+      "baseSha256": "3e4296e26b458740b1511767e24de682ed5855ac9415659bac1e6d37a97a6a25",
+      "reason": "Mount the live successor with its own contribution and retry only failed cleanup callbacks."
+    },
+    {
+      "file": "src/client/temporary-ownership.mjs",
+      "baseSha256": "5865feb6367aac0803ae5707ffd99e92326f881124017e1a04d26defc18aaf0a",
+      "reason": "Check only the exact locked record before removal and before retiring its journal."
+    },
+    {
+      "file": "src/import.mjs",
+      "baseSha256": "20520bde14ac07877b85b5a16c5b133a33d9c587999ae5b1c1346014e46edc3b",
+      "reason": "Keep import identifiers textual, bound decoded input incrementally and preserve complete title characters."
+    },
+    {
+      "file": "src/component-lease.mjs",
+      "baseSha256": "1ccf50c63f18923300efab6c9d795ef2d306f8373aa6d34efaa5f2f2c1c1c756",
+      "reason": "Ignore retired owners and stale releases before changing the shared runtime revision."
+    },
+    {
+      "file": "lib/client.js",
+      "baseSha256": "666469c96f6ce6384b136bfbf66383db33a292bd2e9874e8f5fa831362d62405",
+      "reason": "Rebuild the embedded client from the adapted component sources."
+    }
+  ]
 }

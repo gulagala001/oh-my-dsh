@@ -7,14 +7,25 @@ export function sideMessages(source, question, history = [], config = { provider
   // Preserve the complete cached prefix, including developer tool updates,
   // reasoning signatures and stable message identities. Only append below it.
   const messages = [...source];
-  const pending = new Map();
+  // Each result acknowledges one occurrence. Providers can reuse a call
+  // ID while several calls are pending, even within one assistant message.
+  const pending = new Set(), queues = new Map();
   for (const message of source) {
-    if (message.role === 'tool') pending.delete(message.toolCallId);
-    if (message.role === 'assistant') for (const block of message.content) {
-      if (block.type === 'tool-call') pending.set(block.id, block.name);
+    if (message.role === 'tool') {
+      const queue = queues.get(message.toolCallId);
+      if (!queue) continue;
+      pending.delete(queue.items[queue.head++]);
+      if (queue.head === queue.items.length) queues.delete(message.toolCallId);
+    } else if (message.role === 'assistant') for (const block of message.content) {
+      if (block.type !== 'tool-call') continue;
+      const item = { callId: block.id, name: block.name };
+      const queue = queues.get(block.id);
+      if (queue) queue.items.push(item);
+      else queues.set(block.id, { items: [item], head: 0 });
+      pending.add(item);
     }
   }
-  for (const [callId, name] of pending) messages.push(createToolResultMessage({
+  for (const { callId, name } of pending) messages.push(createToolResultMessage({
     callId, isError: false,
     content: [{ type: 'text', text: `${name}: the main conversation has not supplied a result in this snapshot. It may still be running. This is a temporary side-question placeholder, not evidence of success, failure, or cancellation.` }],
   }));

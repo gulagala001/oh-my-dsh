@@ -65,3 +65,19 @@ COMPONENT-ALLOCATION.md
 vendor/rea/
 docs/release-visuals.md
 docs/visuals.md
+
+# Rebuilt from the reviewed OpenCU tree. Keep the host-specific client here.
+/vendor/opencu/host/*
+!/vendor/opencu/host/build-inputs/
+/vendor/opencu/native/linux/
+/vendor/opencu/native/macos/*
+!/vendor/opencu/native/macos/signing-identity.json
+/vendor/opencu/native/windows/
+/vendor/opencu/lib/rea-assets/*
+!/vendor/opencu/lib/rea-assets/manifest.json
+!/vendor/opencu/lib/rea-assets/opencu-client-*.js
+!/vendor/opencu/lib/rea-assets/opencu-chunk-*.js
+
+# Reconstructed from the same verified Python runtime as the standalone plugin.
+/vendor/unharnessed/vendor/dill/
+/vendor/unharnessed/vendor/rlm/

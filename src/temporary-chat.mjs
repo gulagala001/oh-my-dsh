@@ -9,19 +9,27 @@ export class TemporaryChats {
   constructor(ctx, { directory, cleanup = async () => {}, idleMs = 180000 } = {}) {
     this.ctx = ctx; this.chats = new Map(); this.idleMs = idleMs; this.closed = false;
     this.storage = new TemporarySessionStorage(ctx, directory, cleanup);
-    this.timer = setInterval(() => {
-      const now = Date.now();
-      for (const chat of this.chats.values()) {
-        if (!chat.closed && (chat.opening || this.hasWork(chat.owner))) chat.touched = now;
-        else if (now - chat.touched > idleMs) void this.close(chat.id).catch(error => ctx.logger?.warn?.(error.message));
-      }
-    }, Math.min(idleMs, 30000));
+    this.timer = setInterval(() => this.sweep(Date.now()), Math.min(idleMs, 30000));
     this.timer.unref?.();
+  }
+  sweep(now) {
+    for (const chat of this.chats.values()) {
+      try {
+        if (!chat.closed && (chat.opening || this.hasWork(chat.owner))) chat.touched = now;
+        else if (now - chat.touched > this.idleMs)
+          void this.close(chat.id).catch(error => this.ctx.logger?.warn?.(error.message));
+      } catch (error) {
+        // An optional service can retire between ticks. Keep this family
+        // until its work can be checked without blocking other cleanups.
+        chat.touched = now;
+        this.ctx.logger?.warn?.(error.message);
+      }
+    }
   }
   hasWork(owner) {
     for (const id of owner.ids) {
       const agent = this.ctx.agents.get(id);
-      if (agent && (agent.status === 'running' || agent.inbox.nextStep.length || agent.inbox.nextTurn.length)) return true;
+      if (agent && (agent.status === 'running' || agent.inbox?.nextStep?.length || agent.inbox?.nextTurn?.length)) return true;
       if (agent && (this.ctx.get('goals')?.get(agent)?.phase === 'active'
         || this.ctx.get('agentPresets')?.serviceFor?.(agent, 'omdUnharnessedRuntime')?.busy(agent))) return true;
       if (this.ctx.get('jobs')?.list(id).some(job => ['running', 'stopping'].includes(job.status))) return true;

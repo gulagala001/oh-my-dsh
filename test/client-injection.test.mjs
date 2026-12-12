@@ -14,9 +14,10 @@ const require = createRequire(import.meta.url), host = createRequire(require.res
 const sdk = name => import(pathToFileURL(host.resolve('@deepseek-ai/' + name)).href);
 const gateway = await sdk('dsh-api-gateway/client'), { default: TypertRegistry } = await sdk('dsh-typert-registry');
 const source = await readFile(new URL('../src/client/index.jsx', import.meta.url), 'utf8');
-const { code } = await transform(source, { loader: 'jsx', format: 'cjs' });
-const nativeInject = async name => JSON.parse((await readFile(new URL(`../vendor/dsh/${name}/lib/client.js`, import.meta.url), 'utf8')).match(/const inject = (\[[\s\S]*?\]);/)[1]);
-const conversationInject = await nativeInject('ui-conversation'), chatInject = await nativeInject('ui-chat');
+// Exercise the entry and native conversation lifecycle with visual rows stubbed.
+const fixtureSource = source.slice(0, source.indexOf('async function applyEnhancements')) +
+  'async function applyEnhancements(scope) { capture.enhancements = scope; }';
+const { code } = await transform(fixtureSource, { loader: 'jsx', format: 'cjs' });
 const selectedModel = { provider: 'fixture', model: 'fixture-model', reasoningEffort: 'high' };
 const empty = () => ({ draft: '', occurrences: [], attachmentIds: [] });
 const store = value => ({ getSnapshot: () => value, subscribe: () => () => {} });
@@ -59,12 +60,9 @@ async function fixture(t, { presetMounted = true } = {}) {
     layout: { beginNavigation: () => new AbortController().signal },
     uiWorkspace: { openSession(id) { current = id; calls.push(['open', id]); } },
   };
-  // Keep the actual entry's provider/child boundary and native dependency
-  // manifests. Visual installers are stubs; Context and Gateway are real.
+  // The host supplies both conversation services before OMD mounts.
   const noop = () => {};
   const overrides = {
-    createConversation: () => ({ inject: conversationInject, apply(ctx) { ctx.provide('conversation', conversation); ctx.provide('uiConversation', {}); } }),
-    createChat: () => ({ inject: chatInject, apply: noop }),
     installConversationLifecycle: noop, applyStartupNotice: () => noop,
     createChatSettings: () => ({ dispose: noop }),
     applyProjectlessWorkspaces(ctx) {
@@ -72,12 +70,10 @@ async function fixture(t, { presetMounted = true } = {}) {
       const drafts = new ProjectlessDrafts(ctx, { storage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }, request: async () => ({ cwd: '/synthetic/independent' }) });
       ctx.effect(() => () => drafts.dispose()); capture.drafts = drafts; return drafts;
     },
-    mountOptionalClient: (ctx, name, load, report) => mountOptionalClient(ctx, name, async () => ({
-      ...await load(), apply(scope) { capture.enhancements = scope; },
-    }), report),
+    mountOptionalClient,
   };
   const module = { exports: {} };
-  runInNewContext(code, { module, exports: module.exports, require: () => new Proxy({ __esModule: true, ...overrides }, { get: (target, key) => target[key] ?? noop }) });
+  runInNewContext(code, { capture, module, exports: module.exports, require: () => new Proxy({ __esModule: true, ...overrides }, { get: (target, key) => target[key] ?? noop }) });
   const plugin = module.exports;
   await root.plugin(TypertRegistry);
   root.provide('connection', { interactions: 'none', rpc: { open: async function* () {}, call: async (_path, endpoint, payload) => {
@@ -90,7 +86,8 @@ async function fixture(t, { presetMounted = true } = {}) {
   let withdraw;
   const mountPreset = async () => { withdraw = await root.remote.$mount({ package: '@fixture/presets', descriptors: [descriptor('agentPresets', 'select', ['sessionId', 'preset'])] }); };
   if (presetMounted) await mountPreset();
-  for (const key of new Set([...plugin.inject, 'sidebarRightTabs', 'theme', 'modules', 'remote.subagents'])) {
+  root.provide('conversation', conversation);
+  for (const key of new Set([...plugin.inject, 'locale', 'layout', 'sidebarRightTabs', 'sidebarRight', 'configForms', 'theme', 'modules', 'sessions', 'uiWorkspace', 'uiSession', 'uiConversation'])) {
     if (!key.startsWith('remote') && root.get(key) === undefined) root.provide(key, services[key] ?? {});
   }
   const fiber = root.plugin(plugin); await fiber;
@@ -124,14 +121,14 @@ test('enhancement callbacks can resolve the sibling Conversation provider', asyn
   assert.ok(scope.remote.subagents);
 });
 
-test('preset availability gates the owning plugin and withdrawal recreates its dependent scopes', async t => {
+test('preset withdrawal recreates only dependent scopes and keeps the native conversation', async t => {
   const f = await fixture(t, { presetMounted: false });
-  assert.equal(f.fiber.state, 0); assert.equal(f.capture.drafts, undefined);
+  assert.equal(f.fiber.state, 2); assert.equal(f.capture.drafts, undefined);
   await f.mountPreset(); await f.fiber.await();
   assert.equal(f.fiber.state, 2);
   const previous = f.capture.drafts;
   await f.withdraw(); await f.fiber.await();
-  assert.equal(f.fiber.state, 0); assert.equal(previous.lifetime.signal.aborted, true);
+  assert.equal(f.fiber.state, 2); assert.equal(previous.lifetime.signal.aborted, true);
   await f.mountPreset(); await f.fiber.await();
   assert.equal(f.fiber.state, 2); assert.notEqual(f.capture.drafts, previous);
   await f.capture.drafts.startDraft('source');

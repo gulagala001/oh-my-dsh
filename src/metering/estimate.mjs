@@ -4,17 +4,43 @@
  * excluded. Route-owned image/file projection supplies model-visible media.
  */
 import { ESTIMATOR_VERSION } from '../../lib/host/metering-version.mjs';
+import { textBoundary } from '../text-boundary.mjs';
+import { frozenJsonValue } from '../frozen-json.mjs';
 export { ESTIMATOR_VERSION };
+
+// Only media-free, immutable content has a route-independent token count.
+const contentTokens = new WeakMap(), toolTokens = new WeakMap();
 export const ROLE_OVERHEAD = 4;
 export const BLOCK_OVERHEAD = 4;
+// Integer quarter-tokens keep prefix fitting and the full-text estimate identical.
+function quarters(cp) {
+  if (cp < 0x80) return 1;
+  if (cp > 0xffff) return 8;
+  return cp < 0x800 || (cp >= 0x3400 && cp <= 0x9fff) || (cp >= 0xf900 && cp <= 0xfaff)
+    || (cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0xac00 && cp <= 0xd7af) ? 4 : 6;
+}
 export function estimateText(value) {
-  const text = String(value ?? '');
-  let ascii = 0, other = 0;
-  for (const character of text) {
-    if (character.codePointAt(0) < 128) ascii++;
-    else other += /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/u.test(character) ? 1 : Buffer.byteLength(character) / 2;
+  const text = String(value ?? ''), len = text.length;
+  if (len >= 64 && !/[^\x00-\x7f]/.test(text)) return Math.ceil(len / 4);
+  let units = 0;
+  for (let i = 0; i < len; i++) {
+    const cp = text.codePointAt(i);
+    units += quarters(cp);
+    if (cp > 0xffff) i++;
   }
-  return Math.ceil(ascii / 4 + other);
+  return Math.ceil(units / 4);
+}
+export function textPrefixLength(text, maxChars, tokens = Infinity) {
+  let units = 4 * Math.max(0, Math.floor(tokens));
+  const end = textBoundary(text, Math.min(text.length, maxChars, units));
+  if (units >= end * 6 || !/[^\x00-\x7f]/.test(text.slice(0, end))) return end;
+  let i = 0;
+  while (i < end) {
+    const cp = text.codePointAt(i);
+    if ((units -= quarters(cp)) < 0) break;
+    i += cp > 0xffff ? 2 : 1;
+  }
+  return i;
 }
 export const textUpperBound = value => Buffer.byteLength(String(value ?? ''));
 export function estimateStructuralBlock(block) {
@@ -22,11 +48,20 @@ export function estimateStructuralBlock(block) {
   return BLOCK_OVERHEAD + estimateText(JSON.stringify(block.type === 'image' ? reference : block));
 }
 export function estimateContent(blocks = [], { imagePricing, fileText } = {}) {
+  const cached = contentTokens.get(blocks);
   const images = [];
-  const collect = blocks => { for (const block of blocks) if (block.type === 'image') images.push(block); else if (block.type === 'tool-result') collect(block.content ?? []); };
-  collect(blocks);
+  let hasFiles = false;
+  const collect = blocks => {
+    for (const block of blocks) {
+      if (block.type === 'image') images.push(block);
+      else if (block.type === 'file') hasFiles = true;
+      else if (block.type === 'tool-result') collect(block.content ?? []);
+    }
+  };
+  if (cached === undefined) collect(blocks);
   const prices = imagePricing?.priceImages(images);
   if (prices && prices.length !== images.length) throw Error('Image pricing returned a mismatched occurrence count');
+  if (cached !== undefined) return cached;
   let cursor = 0;
   const visit = blocks => blocks.reduce((total, block) => {
     if (block.type === 'text' || block.type === 'reasoning') return total + estimateText(block.text) + BLOCK_OVERHEAD;
@@ -36,7 +71,9 @@ export function estimateContent(blocks = [], { imagePricing, fileText } = {}) {
     if (block.type === 'image' && prices) { const price = prices[cursor++]; return total + price.visualTokens + estimateText(price.text) + BLOCK_OVERHEAD; }
     return total + estimateStructuralBlock(block);
   }, 0);
-  return visit(blocks);
+  const tokens = visit(blocks);
+  if (!images.length && !hasFiles && frozenJsonValue(blocks)) contentTokens.set(blocks, tokens);
+  return tokens;
 }
 export function estimateSystemMessage(message) {
   if (!message?.content?.length) return 0;
@@ -47,7 +84,13 @@ export function estimateMessage(message, pricing) {
   return message.role === 'system' ? estimateSystemMessage(message) : estimateContent(message.content ?? [], pricing) + ROLE_OVERHEAD;
 }
 export function estimateToolsTokens(header) {
-  return header?.tools?.length ? estimateText(JSON.stringify(header.tools)) + BLOCK_OVERHEAD : 0;
+  const tools = header?.tools;
+  if (!tools?.length) return 0;
+  const cached = toolTokens.get(tools);
+  if (cached !== undefined) return cached;
+  const tokens = estimateText(JSON.stringify(tools)) + BLOCK_OVERHEAD;
+  if (Array.isArray(tools) && frozenJsonValue(tools)) toolTokens.set(tools, tokens);
+  return tokens;
 }
 export function measureRequest(request, pricing = {}) {
   const system = typeof request.system === 'string' ? request.system : request.system ? JSON.stringify(request.system) : '';
@@ -63,12 +106,15 @@ export function requestPricing(llm, route) {
 }
 export function inputBudget({ inputLimit = Infinity, contextWindow, maxTokens = 0, headroom = 0 } = {}) {
   for (const [key, value] of Object.entries({ inputLimit, contextWindow, maxTokens, headroom })) {
-    if (value !== undefined && value !== Infinity && (!Number.isSafeInteger(value) || value < 0)) throw Error(`Invalid token budget: ${key}`);
+    if (key === 'contextWindow' && value === undefined) continue;
+    if (value === Infinity && (key === 'contextWindow' || key === 'inputLimit')) continue;
+    if (!Number.isSafeInteger(value) || value < 0) throw Error(`Invalid token budget: ${key}`);
   }
   return Math.max(0, Math.min(inputLimit, contextWindow == null ? Infinity : contextWindow - maxTokens - headroom));
 }
 export function assertRequestFits(request, limit, pricing) {
   const measurement = measureRequest(request, pricing);
+  if (limit !== Infinity && (!Number.isSafeInteger(limit) || limit < 0)) throw Error('Invalid token budget: limit');
   if (measurement.tokens > limit) throw Object.assign(Error(`完整请求预计 ${measurement.tokens} tokens，超过输入预算 ${limit}；原文保留`), { code: 'INPUT_BUDGET_EXCEEDED', measurement, limit });
   return measurement;
 }

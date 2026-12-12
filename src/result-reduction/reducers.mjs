@@ -5,28 +5,41 @@ import { isDeepStrictEqual } from 'node:util';
 
 export const textOf = content => Array.isArray(content) && content.every(b => b.type === 'text') ? content.map(b => b.text).join('\n') : null;
 export const protectedTool = name => /(?:^|__|_)(?:write|edit|patch|apply|delete|remove|kill|permission|approve|recall|context_view|code_search)(?:_|$)/i.test(name);
-const risk = /\b(?:error|warning|warn|failed|failure|denied|cancelled|canceled|truncated)\b|截断|错误|警告|失败/i;
+export const risk = /\b(?:error|warning|warn|failed|failure|denied|cancelled|canceled|truncated)\b|截断|错误|警告|失败/i;
 const readonly = /^(?:grep|glob|mcp__codegraph__(?:codegraph_)?(?:search|files|status|callers|callees|impact)|opencu_(?:state|targets|permissions|deliveries))$/;
 
 // Lexical whitespace removal keeps number spelling, duplicate keys and escapes.
 export function minifyJson(text) {
   try { JSON.parse(text); } catch { return null; }
-  let out = '', quoted = false, escape = false;
-  for (const c of text) {
-    if (quoted) { out += c; if (escape) escape = false; else if (c === '\\') escape = true; else if (c === '"') quoted = false; }
-    else if (c === '"') { quoted = true; out += c; } else if (!/\s/.test(c)) out += c;
+  return stripJsonWhitespace(text);
+}
+function stripJsonWhitespace(text) {
+  let out = '', quoted = false, escape = false, start = 0;
+  const len = text.length;
+  for (let i = 0; i < len; i++) {
+    const c = text.charCodeAt(i);
+    if (quoted) {
+      if (escape) escape = false;
+      else if (c === 92) escape = true;
+      else if (c === 34) quoted = false;
+    } else if (c === 34) quoted = true;
+    else if (c === 32 || c === 10 || c === 13 || c === 9) {
+      if (i > start) out += text.slice(start, i);
+      start = i + 1;
+    }
   }
-  return out;
+  return start === 0 ? text : start < len ? out + text.slice(start) : out;
 }
 export function dataView(text) {
-  const compact = minifyJson(text);
-  if (compact === null) return null;
+  let value;
+  try { value = JSON.parse(text); } catch { return null; }
+  const compact = stripJsonWhitespace(text);
   let best = { text: compact, rule: 'json-whitespace', lossless: true };
   // Round trips are deliberately strict: unsafe numbers, duplicate keys and
   // alternate numeric/escape spellings stay lexical JSON, never parsed/rebuilt.
-  const value = JSON.parse(compact);
-  if (JSON.stringify(value) === compact && Array.isArray(value) && value.length > 2) {
+  if (Array.isArray(value) && value.length > 2) {
     try {
+      if (JSON.stringify(value) !== compact) return best;
       const toon = encode(value), view = 'TOON (lossless data):\n' + toon;
       if (view.length < best.text.length && isDeepStrictEqual(decode(toon), value)) best = { text: view, rule: 'toon', lossless: true };
     } catch { /* Unknown values retain lexical JSON. */ }
@@ -34,14 +47,28 @@ export function dataView(text) {
   return best;
 }
 export function repeatedLines(text) {
-  const lines = text.split('\n'), out = [];
-  for (let i = 0; i < lines.length;) {
-    let j = i + 1; while (j < lines.length && lines[j] === lines[i]) j++;
-    if (j - i >= 4 && lines[i].length > 24) out.push(JSON.stringify({ repeatExactLine: lines[i], count: j - i, firstLine: i + 1 }));
-    else out.push(...lines.slice(i, j));
-    i = j;
+  let start = 0, copied = 0, line = 1, out = '';
+  for (;;) {
+    let end = text.indexOf('\n', start);
+    if (end < 0) break;
+    let count = 1;
+    if (end - start > 24) {
+      const value = text.slice(start, end);
+      while (end < text.length && text.startsWith(value, end + 1)) {
+        const next = end + 1 + value.length;
+        if (next !== text.length && text.charCodeAt(next) !== 10) break;
+        end = next;
+        count++;
+      }
+      if (count >= 4) {
+        out += text.slice(copied, start) + JSON.stringify({ repeatExactLine: value, count, firstLine: line });
+        copied = end;
+      }
+    }
+    line += count;
+    start = end + 1;
   }
-  return { text: out.join('\n'), rule: 'exact-line-runs', lossless: true };
+  return { text: copied ? out + text.slice(copied) : text, rule: 'exact-line-runs', lossless: true };
 }
 function successfulTap(text, value) {
   if (value?.exitCode !== 0 || !/^TAP version 13\r?$/m.test(text) || !/^# fail 0\r?$/m.test(text) || !/^# cancelled 0\r?$/m.test(text)) return null;
@@ -56,8 +83,11 @@ export function reduceText(exec, result, text) {
   if (protectedTool(exec.name) || result.isError || risk.test(text) && !/^# fail 0$/m.test(text)) return null;
   if (['bash', 'pwsh'].includes(exec.name)) return successfulTap(text, result.value);
   if (!readonly.test(exec.name)) return null;
-  const variants = [dataView(text), repeatedLines(text)].filter(Boolean);
-  return variants.sort((a, b) => a.text.length - b.text.length)[0] ?? null;
+  return shortestView(text);
+}
+export function shortestView(text) {
+  const data = dataView(text), runs = repeatedLines(text);
+  return data && data.text.length <= runs.text.length ? data : runs;
 }
 export function readIdentity(exec, result) {
   if (exec.name !== 'read' || result.isError || !result.value || !Array.isArray(result.value.lines)) return null;

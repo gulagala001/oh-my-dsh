@@ -38,7 +38,10 @@ function connectionFailure(error, connection, phase) {
   const failure = codegraphFailure(error);
   if (!connection) return failure;
   // Keep the original SDK instance, code, data, cause and stack intact.
-  const facts = { ...failure.facts, codegraph: { phase, ...connection.diagnostics() } };
+  let details;
+  try { details = connection.diagnostics?.(); }
+  catch { /* A retired transport may no longer expose diagnostics. */ }
+  const facts = { ...failure.facts, codegraph: { phase, ...details } };
   try { failure.facts = facts; return failure; }
   catch {
     // A frozen caller/SDK error cannot accept facts. Preserve its identity and
@@ -152,10 +155,11 @@ export class CodegraphRuntime {
   }
 
   async setEnabled(enabled) {
-    if (!enabled) { this.enabled = false; await this.stop(); return; }
+    if (!enabled) return this.stop();
+    const request = this.activation = {};
     await this.stopping;
     if (this.disposed) throw new Error('CodeGraph 已停止。');
-    if (this.enabled) return;
+    if (this.activation !== request || this.enabled) return;
     this.controller = new AbortController(); this.enabled = true; this.retryCatalog();
   }
 
@@ -163,11 +167,12 @@ export class CodegraphRuntime {
 
   get catalogError() { return this.catalogJob?.revision === this.catalogRevision ? this.catalogJob.error?.message ?? null : null; }
 
-  async ensureProject(cwd, { retry = false } = {}) {
+  async ensureProject(cwd, { retry = false, projectPath, signal: waiter } = {}) {
     if (!this.enabled || this.disposed) throw new Error('CodeGraph 已关闭。');
     const signal = this.controller.signal;
-    const directory = await indexedRoot(await projectDirectory(cwd));
+    const directory = await indexedRoot(await projectDirectory(cwd, projectPath));
     throwIfAborted(signal);
+    throwIfAborted(waiter);
     const state = this.projects.get(directory);
     if (state?.pending) { await state.pending; return directory; }
     if (state?.status === 'ready' && !retry) return directory;
@@ -250,6 +255,18 @@ export class CodegraphRuntime {
     await connection.closing;
   }
 
+  async retireCatalog() {
+    const resource = this.catalogResource;
+    if (!resource) return;
+    // A failed handshake may still have an unconfirmed child even when
+    // connect() did not return a connection to the catalog caller.
+    const connection = resource.connection ?? [...this.processes].find(row =>
+      row.catalog && !row.child && row.directory === resource.directory);
+    if (connection) await this.close(connection);
+    await rm(resource.directory, { recursive: true, force: true });
+    if (this.catalogResource === resource) this.catalogResource = null;
+  }
+
   catalog() {
     if (this.disposed) return Promise.reject(new Error('CodeGraph 已停止。'));
     const previous = this.catalogJob;
@@ -261,26 +278,28 @@ export class CodegraphRuntime {
     // A retry invalidates the result, not ownership of a live process. The new
     // probe follows its predecessor's cleanup; stale failures stay with that job.
     job.promise = (async () => {
-      if (previous) await previous.promise.catch(() => {});
+      if (previous) {
+        await previous.promise.catch(() => {});
+        await this.retireCatalog();
+      }
       this.catalogController.signal.throwIfAborted();
       // The catalog is usable only with the host's tool adapter. Keep its
       // loading failure in the same receipt/status, before starting a probe.
       const { createMcpToolDefinition } = await import('@deepseek-ai/dsh-mcp-client');
       this.catalogController.signal.throwIfAborted();
       const directory = await mkdtemp(join(tmpdir(), 'oh-my-dsh-codegraph-'));
+      const resource = this.catalogResource = { directory };
       let connection, failure;
       try {
-        connection = await this.connect(directory, this.catalogController.signal, { catalog: true });
+        resource.connection = connection = await this.connect(directory, this.catalogController.signal, { catalog: true });
         const { tools } = await connection.client.listTools({}, { signal: this.catalogController.signal });
         return { tools, instructions: connection.client.getInstructions() || '', createMcpToolDefinition };
       } catch (error) {
         failure = connectionFailure(error, connection, 'catalog');
         throw failure;
       } finally {
-        try {
-          if (connection) await this.close(connection);
-          await rm(directory, { recursive: true, force: true });
-        } catch (error) {
+        try { await this.retireCatalog(); }
+        catch (error) {
           if (!failure) throw connectionFailure(error, connection, 'catalog-close');
         }
       }
@@ -292,11 +311,11 @@ export class CodegraphRuntime {
     if (!this.enabled) throw new Error('CodeGraph 已关闭。');
     const combined = signal ? AbortSignal.any([signal, this.controller.signal]) : this.controller.signal;
     throwIfAborted(combined);
-    const directory = await indexedRoot(await projectDirectory(cwd, args.projectPath));
-    if (this.autoIndex) {
-      try { await waitFor(this.ensureProject(directory), combined); }
-      catch (error) { throw codegraphFailure(error); }
-    }
+    // Resolve the path once in this generation. A cancellation while the
+    // filesystem is responding must not start work on a replacement controller.
+    const directory = this.autoIndex
+      ? await waitFor(this.ensureProject(cwd, { projectPath: args.projectPath, signal: combined }), combined)
+      : await indexedRoot(await projectDirectory(cwd, args.projectPath));
     throwIfAborted(combined);
     const connectionKey = JSON.stringify([directory, sessionKey]);
     let entry = this.connections.get(connectionKey);
@@ -322,7 +341,7 @@ export class CodegraphRuntime {
       });
       this.connections.set(connectionKey, entry);
     }
-    clearTimeout(entry.timer);
+    clearTimeout(entry.timer); entry.timer = null;
     entry.busy++;
     try {
       const connection = await waitFor(entry.ready, combined);
@@ -343,12 +362,16 @@ export class CodegraphRuntime {
     } finally {
       entry.busy--;
       if (!entry.busy && this.connections.get(connectionKey) === entry) {
-        entry.timer = setTimeout(() => {
-          void entry.ready.then(connection => this.close(connection)).then(() => {
+        const timer = entry.timer = setTimeout(() => {
+          void entry.ready.then(async connection => {
+            // The timeout can fire before the handshake resolves. Only the
+            // latest idle interval may close the still-unclaimed connection.
+            if (entry.timer !== timer || entry.busy || this.connections.get(connectionKey) !== entry) return;
+            await this.close(connection);
             if (this.connections.get(connectionKey) === entry) this.connections.delete(connectionKey);
           }).catch(() => {});
         }, this.idleMs);
-        entry.timer.unref();
+        timer.unref();
       }
     }
   }
@@ -430,6 +453,7 @@ export class CodegraphRuntime {
     await Promise.allSettled([this.stop(), this.preparing, this.catalogJob?.promise,
       ...[...this.processes].filter(p => p.catalog).map(p => p.child ? p.done : this.close(p))]);
     this.checkCleanup();
+    await this.retireCatalog();
   }
 
   checkCleanup(include = () => true) {
@@ -437,7 +461,10 @@ export class CodegraphRuntime {
     if (errors.length) throw new AggregateError(errors, 'CodeGraph 关闭未完成：' + errors[0].message);
   }
 
-  stop() { return this.stopping ??= this.stopWork().finally(() => { this.stopping = null; }); }
+  stop() {
+    this.enabled = false; this.activation = null;
+    return this.stopping ??= this.stopWork().finally(() => { this.stopping = null; });
+  }
 
   async stopWork() {
     this.controller.abort(new Error('CodeGraph 已停止。'));

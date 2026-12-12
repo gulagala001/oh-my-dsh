@@ -1,3 +1,4 @@
+import { prepareUnharnessed } from './vendor-inputs.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, lstatSync } from 'node:fs';
@@ -5,6 +6,7 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url), directory = new URL('vendor/unharnessed/', root);
+prepareUnharnessed(fileURLToPath(root));
 const inventory = JSON.parse(readFileSync(new URL('vendor/unharnessed.json', root)));
 const pkg = JSON.parse(readFileSync(new URL('package.json', directory)));
 const host = JSON.parse(readFileSync(new URL('package.json', root)));

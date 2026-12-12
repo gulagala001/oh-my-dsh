@@ -81,7 +81,7 @@ test('style owner edits reject zero, duplicate and mismatched registrations', ()
 test('host tool edits follow unique operations through formatting and fail on changed semantics', async () => {
   const { default: ts } = await import('typescript');
   const { adaptHostTool } = await import('../scripts/host-tool-adapter.mjs');
-  const fixture = name => readFile(new URL('vendor/dsh/' + name + '/src/index.ts', root), 'utf8');
+  const fixture = name => readFile(new URL('.cache/dsh-inputs/' + name + '/src/index.ts', root), 'utf8');
   for (const name of ['tool-bash', 'tool-pwsh']) {
     const oldWait = 'registry.wait(attached.id, timeoutMs, owner)';
     const input = (await fixture(name)).replace(oldWait, 'registry.wait( attached.id, /* grace */ timeoutMs, owner, )');

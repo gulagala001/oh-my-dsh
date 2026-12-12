@@ -25,14 +25,33 @@
     "scripts/prepare-host-sdk.mjs": "e5ffa4c03231aef9178f98232d69b6c909cab1dbf6ae4f9c1cdf4e6ca0fc6b1d",
     "src/client/entry.mjs": "241582a790f4c9eae090a102776495e3c94f5ec5c6df8f26a05620eb29ca367a",
     "src/client/index.jsx": "1aff41643ebb071918a8767aa0ee4fc0074b312c9b706a9f42a6c32b99f5fbfa",
-    "src/client/store.mjs": "76011820b6db5a80f40f9913f813cff587f83baabb2e5575a67e13022caf4e6c",
+    "src/client/store.mjs": "26f5511d2f3e4ad61ee751a7e6e3b8823945a48b61285ecbaebe9dd4c6930774",
     "src/client/style.css": "2c84656f7bd3ee4373f0a603166d73f615907a4c4e39b6a230b423c750a0c567",
-    "src/component-lease.mjs": "1ccf50c63f18923300efab6c9d795ef2d306f8373aa6d34efaa5f2f2c1c1c756",
-    "src/context.mjs": "6edf625ec5ba9c3393b19890311764cdc85ea69644fc09b98f482cd084ff4c14",
-    "src/index.mjs": "17574a692e0871e373ed95669a76b62a14340fff057e6029b7485b676ce7a39d",
+    "src/component-lease.mjs": "820b4508c8e0768c12d40a3eb6d19502a6aa0c8de28daf58c68ebfabff1f99a7",
+    "src/context.mjs": "ff6fdaf61138f39169d71aa56da1d322d9ac1ce17c01a30fae6b1db14d7ad788",
+    "src/index.mjs": "f49beee58fed06a19973b7398ca1ff76d20280e7d2c2d27c5bb61d7e2f932acf",
     "src/protocol.mjs": "0ef0fd2342f91a6126833c01dfec9f0e7cf9be8a7f3879059db0f233b57a22b4",
     "src/session-read.mjs": "c9ba4c3e5eb8aaec39d9cfa94eb8479e612f62d786435d0e293ea5b6157a0230",
     "src/shared.mjs": "e94179e4d7a0384d30d6eafc0217cc6c193a78457bb26bf4ed37447ed703a3fe",
-    "src/snapshot.mjs": "6def8acba48044fc4cc8eeb75ed055878ca18bc7e7606021cbb9750e6821767c"
-  }
+    "src/snapshot.mjs": "2508ff51648e4d19437bea63258072766d2bb08e105bf55ecaa9f5b579192083",
+    "src/session-api.mjs": "37b1e124684e8cd466562fe59c60596a381723e4b06bc440cb7c6a8982ae51ab",
+    "src/owner-request.mjs": "0218ebd44d39d7609a9b8005177b2198282ee1312029106550ab8db5813b1b8b"
+  },
+  "adaptations": [
+    {
+      "file": "src/context.mjs",
+      "baseSha256": "6edf625ec5ba9c3393b19890311764cdc85ea69644fc09b98f482cd084ff4c14",
+      "reason": "Acknowledge each pending call occurrence separately in side-chat snapshots."
+    },
+    {
+      "file": "src/client/store.mjs",
+      "baseSha256": "76011820b6db5a80f40f9913f813cff587f83baabb2e5575a67e13022caf4e6c",
+      "reason": "Keep mount cleanup scoped and publish a coherent update per stream read."
+    },
+    {
+      "file": "src/component-lease.mjs",
+      "baseSha256": "1ccf50c63f18923300efab6c9d795ef2d306f8373aa6d34efaa5f2f2c1c1c756",
+      "reason": "Ignore retired owners and stale releases before changing the shared runtime revision."
+    }
+  ]
 }

@@ -1,10 +1,11 @@
+import { clientId } from '../client-id.mjs';
 import React, { useEffect, useRef, useState } from 'react';
 import { Input } from '../native-controls.jsx';
 import { useMotionVisible } from '../motion.mjs';
 import { api, qs, usePoll, useAction, Drawer, Card, Button, Alert, Empty, Search, Select, Table, Pager } from './ui.jsx';
 
 const rates = [['inputTokens', '未缓存输入'], ['cacheReadTokens', '缓存读'], ['cacheWriteTokens', '缓存写'], ['outputTokens', '输出']];
-const blank = () => ({ provider: '', model: '', currency: 'USD', id: crypto.randomUUID() });
+const blank = () => ({ provider: '', model: '', currency: 'USD', id: clientId() });
 const rateText = (row, key) => row[key] == null ? '未单列' : `${row.currency} ${Number(row[key].toPrecision(12))}`;
 
 export function PricesDrawer({ onClose, onSaved }) {
@@ -20,7 +21,7 @@ export function PricesDrawer({ onClose, onSaved }) {
     const controller = new AbortController(); lifecycle.current = controller;
     if (prices === null) api('/settings', undefined, controller.signal).then(c => {
       if (controller.signal.aborted) return;
-      setPrices((c.monitorPrices || []).map(p => ({ ...p, id: crypto.randomUUID() })));
+      setPrices((c.monitorPrices || []).map(p => ({ ...p, id: clientId() })));
       setExchange({ currency: c.monitorCurrency, rate: String(c.monitorUsdCny), date: c.monitorRateDate });
     })
       .catch(e => { if (!controller.signal.aborted) setError(e.message); });

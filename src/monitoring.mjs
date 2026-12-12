@@ -14,15 +14,17 @@ export function monitorSelection(states, id, range = 'session') {
     }
   }
   const selected = range === 'all' ? states : states.filter(s => ids.has(s.id));
-  const metrics = {}, actions = {};
+  const metrics = new Map(), actions = Object.create(null);
   for (const state of selected) {
     for (const [kind, values] of Object.entries(state.metrics || {})) {
-      const target = metrics[kind] ||= {};
+      if (!metrics.has(kind)) metrics.set(kind, Object.create(null));
+      const target = metrics.get(kind);
       for (const [key, n] of Object.entries(values)) target[key] = key === 'peakContext' ? Math.max(target[key] || 0, n) : (target[key] || 0) + n;
     }
     for (const [key, n] of Object.entries(state.actions || {})) actions[key] = (actions[key] || 0) + n;
   }
-  return { ids, selected, metrics, actions };
+  return { ids, selected, actions: { ...actions },
+    metrics: Object.fromEntries(Array.from(metrics, ([kind, values]) => [kind, { ...values }])) };
 }
 
 // Legacy cumulative counters did not preserve receipt coverage. Keep positive

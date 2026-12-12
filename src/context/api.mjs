@@ -1,5 +1,5 @@
 import { reserveMaintenance } from '../host/maintenance.mjs';
-import { Session } from '@deepseek-ai/dsh-session';
+import { Session } from '../session-api.mjs';
 import { catalogPage } from './catalog.mjs';
 import { sendAttachment, withRequestSignal } from '../http.mjs';
 import { compactionMessage } from './commands.mjs';
@@ -18,7 +18,7 @@ export async function handleContextApi({ hub, ctx, req, res, url, session, agent
       // Native replay supplies surface/request semantics for read-only panels.
       // It stays detached: no Agent activation, store attachment or log write.
       return readable ??= Session.create(id, inspection.events, inspection.meta,
-        inspection.inheritedEventCount, ctx.sessions.messageProjections);
+        inspection.inheritedEventCount, ctx.sessions.messageProjections, ctx.sessionData);
     }
     throw new Error('请选择一个可读取的会话');
   };

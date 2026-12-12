@@ -1,3 +1,4 @@
+import { ownerRejection } from './owner-request.mjs';
 import { readJsonBody, sendJson } from './http.mjs';
 import { currentDirectory } from './working-directory.mjs';
 import { isOmdPreset } from './legacy-identity.mjs';
@@ -6,7 +7,7 @@ import { isOmdPreset } from './legacy-identity.mjs';
 export class Components {
   constructor(ctx, hub) {
     this.ctx = ctx; this.hub = hub;
-    this.operations = new Map(); this.records = new Map(); this.roots = new Map(); this.controller = new AbortController();
+    this.operations = new Map(); this.records = new Map(); this.roots = new Map(); this.resolving = new Map(); this.controller = new AbortController();
     this.automatic = hub.config().componentAutoSetup !== false;
     const configuration = () => JSON.stringify([hub.config().codegraphEnabled, hub.config().componentAutoSetup]);
     let previous = configuration();
@@ -42,7 +43,14 @@ export class Components {
     if (this.hub.config().codegraphEnabled === false || this.closed) return;
     // Every request names its cwd; skip path resolution while that root stays ready.
     if (!retry && this.hub.codegraph.projects?.get(this.roots.get(cwd))?.status === 'ready') return;
-    void this.hub.codegraph.ensureProject(cwd, { retry }).then(root => { this.roots.set(cwd, root); }, () => {}); // The components page retains the actionable failure.
+    if (!retry && this.resolving.has(cwd)) return;
+    const pending = this.hub.codegraph.ensureProject(cwd, { retry });
+    this.resolving.set(cwd, pending);
+    void pending.then(root => {
+      if (this.resolving.get(cwd) === pending) this.roots.set(cwd, root);
+    }, () => { /* Index errors are shown on the components page. */ }).finally(() => {
+      if (this.resolving.get(cwd) === pending) this.resolving.delete(cwd);
+    });
   }
   reconfigure() {
     if (this.writingSettings) return Promise.resolve();
@@ -52,7 +60,9 @@ export class Components {
       if ((!this.hub.codegraph.enabled && this.hub.config().codegraphEnabled !== false || !this.automatic && automatic) && !this.operations.has('codegraph')) this.records.delete('codegraph');
       this.automatic = automatic;
       this.hub.codegraph.autoInstall = automatic;
-      await this.hub.codegraph.setEnabled(this.hub.config().codegraphEnabled !== false);
+      const enabled = this.hub.config().codegraphEnabled !== false;
+      if (!enabled) { this.roots.clear(); this.resolving.clear(); }
+      await this.hub.codegraph.setEnabled(enabled);
       if (this.closed) return;
       this.start();
       if (this.hub.config().codegraphEnabled !== false) for (const agent of this.hub.agents.values()) {
@@ -82,13 +92,14 @@ export class Components {
   }
   async close() {
     this.closed = true; this.controller.abort(new Error('组件准备已停止'));
+    this.roots.clear(); this.resolving.clear();
     await Promise.allSettled([this.saving, this.configuring, ...this.operations.values()]);
   }
 }
 
 export function mountComponents(ctx, components) {
-  ctx.inject(['webServer', 'connection'], scope => scope.effect(() => scope.webServer.register({ kind: 'prefix', path: '/oh-my-dsh/components', async handler(req, res) {
-    const denied = scope.connection.requestRejection(req);
+  ctx.inject(['webServer', 'connection'], scope => scope.effect(() => scope.webServer.register({ kind: 'prefix', path: '/oh-my-dsh/components', async handler(req, res, peer) {
+    const denied = ownerRejection(scope.connection, req, peer);
     if (denied !== undefined) { res.writeHead(denied); res.end(); return; }
     const send = (status, body) => sendJson(res, status, body);
     try {

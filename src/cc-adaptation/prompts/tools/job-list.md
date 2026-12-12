@@ -1,3 +1,4 @@
-List your background jobs (running and finished) with their ids, kinds, and statuses.
-
-Use this to recover a job id or inspect the jobs already started. Read a job's output with `job_output`; request cancellation with `job_kill`. This tool lists jobs, not durable continuable subagents; use `list_agents` for those.
+List active and finished jobs with ids, kinds and statuses.
+Read output with `job_output`.
+Request cancellation with `job_kill`.
+For continuable agents use `list_agents`.
