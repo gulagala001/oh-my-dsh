@@ -15,7 +15,7 @@ import { usePollingAction } from './use-polling-action.mjs';
 import { createSettingsState } from './settings-state.mjs';
 import { createModelDirectoryState } from './model-directory-state.mjs';
 import { scaledSettingValue, savedBackground } from './settings-values.mjs';
-import { autoOverviewEnabled, setAutoOverview, subscribeAutoOverview } from './overview-preference.mjs';
+import { nativeOverviewStore, autoOverviewEnabled, setAutoOverview, subscribeAutoOverview } from './overview-preference.mjs';
 import { HISTORY_SIZE_KEY, HISTORY_SIZES, historySize } from './history-settings.jsx';
 import { VersionInfo } from './version-info.jsx';
 import { SettingsOutline, useSettingsOutline } from './settings-outline.jsx';
@@ -385,7 +385,9 @@ export function applyOmdSettings(ctx, { optimizer, persona, computer }) {
     return () => tag.remove();
   });
   ctx.slots.inject('settings.section', () => ctx.slots.register({ name: 'settings.section', id: 'oh-my-dsh', order: 16, label: () => 'Oh My DSH' }, OmdSettings));
+  const nativePanelStore = nativeOverviewStore(ctx.slots);
   function OmdSettings() {
+    const nativePanel = useSyncExternalStore(nativePanelStore.subscribe, nativePanelStore.getSnapshot);
     const [notice, setNotice] = useState('');
     useEffect(() => { if (!notice) return; const timer = setTimeout(() => setNotice(''), 6000); return () => clearTimeout(timer); }, [notice]);
     const report = useCallback(message => setNotice(message), []);
@@ -423,8 +425,8 @@ export function applyOmdSettings(ctx, { optimizer, persona, computer }) {
             ? '桌面操作和授权由 DSH 管理。可在「电脑与浏览器」设置浏览器、扩展和下载。' : '在原生电脑操作上增加受控浏览器、网页批注和下载。')}
           onChange={value => void computer.setEnabled(value).catch(error => report(error.message))}/>
         <CodeGraphRow components={components}/>
-        <Toggle title="有内容时自动展开会话总览" hint="首次出现输出、来源、子智能体、后台进程或电脑操作时展开。手动收起后，此会话保持收起。"
-          checked={autoOverview} onChange={enabled => { try { setAutoOverview(enabled); } catch { report('浏览器无法保存会话总览设置。'); } }}/>
+        {!nativePanel && <Toggle title="有内容时自动展开会话总览" hint="首次出现输出、来源、子智能体、后台进程或电脑操作时展开。手动收起后，此会话保持收起。"
+          checked={autoOverview} onChange={enabled => { try { setAutoOverview(enabled); } catch { report('浏览器无法保存会话总览设置。'); } }}/>}
         <Toggle title="提示词优化" hint="在输入框显示优化入口，发送前润色或整理草稿。" checked={prefs.enabled} onChange={enabled => setPref({ enabled })}/>
         <button type="button" className="omd-set-row omd-set-nav" onClick={() => go('third-party')}>
           <span className="omd-set-copy"><strong>第三方功能</strong><small>社区作者制作的功能，开启即自动安装。</small></span><Icon name="chevron" size={16}/>

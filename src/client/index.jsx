@@ -18,7 +18,6 @@ import workbenchCss from './workbench.css';
 import shellCss from './shell.css';
 import { bindComputerUse } from './computer-use.mjs';
 import { createOpenCU } from '../../vendor/opencu/lib/client.factory.mjs';
-import { createChatSettings } from './chat-settings.mjs';
 import { installConversationLifecycle } from './conversation-lifecycle.mjs';
 
 import versionCss from './version-info.css';
@@ -31,6 +30,7 @@ import { applyConversationRecords } from './conversation-records.jsx';
 import { applyEvidenceRecords } from './context-evidence.jsx';
 import { applyFeatureClients } from './recommended-plugins.mjs';
 import { applyPromptOptimizer } from './prompt-optimizer.jsx';
+import { installSidebarSections } from './sidebar-sections.jsx';
 import { applyModelPanel } from './model-panel.jsx';
 import { applySubscriptionFast } from './subscription-fast.jsx';
 import { applyMemoryPermissions } from './permission-memory.jsx';
@@ -113,6 +113,7 @@ const cx = (...parts) => parts.filter(Boolean).join(' ');
 export const inject = ['slots'];
 export async function apply(ctx) {
   const report = applyStartupNotice(ctx);
+  ctx.inject(['slots', 'locale', 'uiWorkspace'], installSidebarSections);
   const computer = bindComputerUse(ctx, () => createOpenCU(require), report);
   await mountOptionalClient(ctx, 'OMD 界面增强', async () => ({
     inject: ['slots', 'locale', 'connection', 'remote', 'layout', 'remote.agentPresets', 'sidebarRightTabs', 'sidebarRight', 'theme', 'configForms', 'modules', 'remote.session', 'remote.subagents', 'conversation', 'sessions', 'uiConversation', 'uiWorkspace', 'uiSession'],
@@ -121,14 +122,12 @@ export async function apply(ctx) {
       applyFileContext(scope);
       scope.provide('omdConversationLifecycle', installConversationLifecycle(scope));
       const projectlessDrafts = applyProjectlessWorkspaces(scope, { onError: error => report('新会话', error) });
-      const chatSettings = createChatSettings(() => scope.configForms.get('ui-chat'), () => () => {});
-      scope.effect(() => () => chatSettings.dispose());
-      await applyEnhancements(scope, { chatSettings, projectlessDrafts, report, computer });
+      await applyEnhancements(scope, { projectlessDrafts, report, computer });
     },
   }), report);
 }
 
-async function applyEnhancements(ctx, { chatSettings, projectlessDrafts, report, computer }) {
+async function applyEnhancements(ctx, { projectlessDrafts, report, computer }) {
   applyPluginPreflight(ctx);
   const persona = await acquirePersonaClient(ctx, { embedded: true });
   applySessionTimeZone(ctx);
@@ -167,8 +166,7 @@ async function applyEnhancements(ctx, { chatSettings, projectlessDrafts, report,
   ctx.effect(() => bindSettingsNavigation(ctx));
   ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({ name: 'conversation.session.header.utilities', id: 'omd-running', order: 25 }, RunningMarker));
   ctx.slots.inject('conversation.input.right', () => ctx.slots.register({ name: 'conversation.input.right', id: 'omd-better-todo', order: 100 }, BetterTodoChip));
-  applyConsole(ctx, {
-    performanceMode: { get: () => chatSettings.getSnapshot()?.value?.performanceUsage, subscribe: listener => chatSettings.subscribe(listener) } });
+  applyConsole(ctx);
   applyConversationRecords(ctx);
   applyEvidenceRecords(ctx);
 }

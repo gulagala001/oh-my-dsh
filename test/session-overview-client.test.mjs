@@ -78,10 +78,11 @@ async function fixture(t, state, chat = { nodes: { values: () => [] } }, events 
     for (const [key, descriptor] of globals) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }
   });
   const Monitor = slots.entries('conversation.session.header.utilities').find(entry => entry.options.id === 'opencu.monitoring').component;
-  const render = showMonitor => act(() => root.render(React.createElement(React.Fragment, null, React.createElement(Header, props),
+  const render = (showMonitor, sections = []) => act(() => root.render(React.createElement(React.Fragment, null, React.createElement(Header, props),
+    ...sections.map(row => React.createElement(row.component, { ...props, key: row.options.id })),
     showMonitor && React.createElement(Monitor, { ...props, usePresentation: select => select({ activeTaskIds: [] }) }), React.createElement(Native, props), ...pages.map((Page, index) => React.createElement(Page, { ...props, key: index })))));
   await render(false);
-  return { render, opened, jobs, provideComputer: () => provide(ComputerOverview), get latest() { return latest; }, get scans() { return { events: eventReads, chat: chatReads }; }, refreshCalls, replace, dom,
+  return { slots, render, opened, jobs, provideComputer: () => provide(ComputerOverview), get latest() { return latest; }, get scans() { return { events: eventReads, chat: chatReads }; }, refreshCalls, replace, dom,
     async resolve(id, values) { await act(async () => { replace(id, { state: 'ready', error: null, values }); deferred.get(id)?.resolve(); }); } };
 }
 
@@ -173,4 +174,23 @@ test('overview orders resources and shows only running shell jobs, newest first'
   await act(() => f.jobs.set({ rows: { root: rows.map(row => ({ ...row, status: 'completed' })) } }));
   assert.deepEqual(f.latest.jobs, []);
   assert.equal(f.latest.hasJobs, true);
+});
+
+test('native panel owns the header with or without the monitor; resource sections survive provider changes', async t => {
+  const resources = { ...emptyOverview(), sources: [{ id: 'a', label: 'source.md' }], outputs: [{ id: 'b', label: 'report.md', path: '/report.md' }] };
+  const f = await fixture(t, { byId: {}, projectionsBySession: { root: { state: 'ready', values: { omdOverview: resources } } } });
+  const sections = f.slots.entries('conversation.session.panel.section');
+  assert.deepEqual(sections.map(row => row.options.id), ['omd-workflows', 'omd-sources', 'omd-outputs']);
+  let remove;
+  await act(() => { remove = f.slots.register({ name: 'conversation.session.header.utilities', id: 'session-panel' }, () => null); });
+  for (const monitor of [false, true]) {
+    await f.render(monitor, sections);
+    assert.equal(document.querySelector('[aria-label="会话总览"]'), null);
+    assert.match(document.body.textContent, /source.md/);
+    assert.match(document.body.textContent, /report.md/);
+  }
+  await act(() => [...document.querySelectorAll('button')].find(node => node.textContent.includes('查看全部 · 输出内容')).click());
+  assert.deepEqual(f.opened[0].slice(0, 2), ['root', 'omd-outputs']);
+  await act(() => remove());
+  assert.equal(document.querySelectorAll('[aria-label="会话总览"]').length, 1);
 });

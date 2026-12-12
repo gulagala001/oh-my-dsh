@@ -28,6 +28,32 @@ const inUltraMenu = target => Boolean(target?.closest?.('[role="menu"]')?.queryS
 function Chevron({ back = false }) { return <Icon name="chevron" size={14} className={back ? 'omd-model-back' : undefined}/>; }
 function Reset() { return <Icon name="refresh" size={16}/>; }
 
+function NativeOptions({ id, renderSlot, controls }) {
+  const [detail, openPane] = useState(null);
+  const container = useRef(null), previousKey = useRef(null);
+  useLayoutEffect(() => {
+    const root = container.current;
+    if (detail) {
+      previousKey.current = detail.key;
+      if (!root.contains(document.activeElement)) root.querySelector('button')?.focus();
+    } else if (previousKey.current) {
+      const opener = [...root.querySelectorAll('[data-model-menu-pane]')].find(row => row.dataset.modelMenuPane === previousKey.current);
+      (opener ?? root)?.focus({ preventScroll: true });
+    }
+  }, [detail]);
+  return <div ref={container} id={id} className="omd-native-model-options" role="group" tabIndex={-1}
+    aria-label={detail?.title ?? '模型选项'} onKeyDown={event => {
+      if (detail && event.key === 'Escape' && !event.defaultPrevented) {
+        event.preventDefault(); event.stopPropagation(); openPane(null);
+      }
+    }}>
+    {detail ? <>
+      <Button size="sm" variant="ghost" type="button" aria-label="返回模型选项" onClick={() => openPane(null)}><Chevron back/>{detail.title}</Button>
+      {renderSlot('conversation.input.model.pane', controls, { entryKey: detail.key })}
+    </> : renderSlot('conversation.input.model.options', { ...controls, openPane })}
+  </div>;
+}
+
 function ModelPanel({ ctx, sessionId, locked, available, directory, load, select, renderSlot, hasOptions = false, rememberModel, beforeModelChoice, preferredUltraEffort, additive = false }) {
   const state = useStore(directory);
   const faces = useMemo(() => {
@@ -293,9 +319,8 @@ function ModelPanel({ ctx, sessionId, locked, available, directory, load, select
             onClick={() => void save({provider:selected.provider,model:selected.model}, 'off', model.reasoning?.defaultEffort)}><Reset/></Button>
           <Button size="sm" variant="ghost" ref={modelButton} type="button" className="omd-model-current" onClick={() => { setPane('model'); setQuery(''); }}><span>{renderModelLabel(group, model, 'menu')}</span><Chevron/></Button>
         </header>
-        {hasOptions && optionsOpen && <div id={id + '-options'} className="omd-native-model-options">
-          {renderSlot('conversation.input.model.options', { locked: Boolean(locked || busy), dismiss: () => close(true), reportFailure: setError })}
-        </div>}
+        {hasOptions && optionsOpen && <NativeOptions id={id + '-options'} renderSlot={renderSlot}
+          controls={{ locked: Boolean(locked || busy), dismiss: () => close(true), reportFailure: setError }}/>}
         <div className="omd-effort-control" data-effort-value={value} data-effort-max={choices.length - 1} data-ultra={level?.mode === 'ultra' || undefined} data-dragging={dragging || undefined} style={{'--effort-progress':`${choices.length > 1 ? value / (choices.length - 1) * 100 : 0}%`,'--effort-ratio':choices.length > 1 ? value / (choices.length - 1) : 0}}>
           <div className="omd-effort-track" aria-hidden="true"><div className="omd-effort-fill"><i className="omd-effort-glow"/>{particles.map((style,i) => <i key={i} className="omd-effort-particle" style={style}/>)}</div>
             <div className="omd-effort-ticks">{choices.map((_,i) => <i key={i} data-selected={i<=value||undefined} style={{left:`${choices.length > 1 ? i/(choices.length-1)*100 : 0}%`}}/>)}</div>
@@ -334,8 +359,9 @@ export function applyModelPanel(ctx, { rememberModel, beforeModelChoice, preferr
     const nativeEntries = new WeakSet();
     const isNative = entry => {
       const children = entry?.children, label = children?.[name + '.label'], options = children?.[name + '.options'];
+      // Match required slots, not their total: DSH added a keyed detail pane in RC1.
       return entry?.component.name === 'ModelSelect' && entry.locale === 'model' && typeof entry.inject === 'function'
-        && Object.keys(children ?? {}).length === 2 && label?.kind === 'single' && label.scope === 'session' && label.inline === true
+        && label?.kind === 'single' && label.scope === 'session' && label.inline === true
         && options?.kind === 'list' && options.scope === 'session';
     };
     // Keep the native entry identity: its renderSlot binding authorizes the

@@ -267,3 +267,15 @@ test('a burst can wake an existing summary without forcing review, replacing tex
   assert.equal(state.records.length, 1);
   assert.deepEqual(session.snapshotEvents(), before);
 });
+
+test('cold overview reads use the optional session data service, not a non-injected property', async () => {
+  const session = Session.create('cold-read'), queries = [];
+  const ctx = { sessions: {}, get(key) { queries.push(key); }, get sessionData() { throw Error('without inject'); } };
+  let receipt;
+  await handleContextApi({ hub: { context: { view: replay => replay.id } }, ctx, id: session.id,
+    req: { method: 'GET' }, url: new URL('http://localhost/oh-my-dsh/api/context'),
+    inspection: { meta: session.header, events: session.snapshotEvents(), inheritedEventCount: 0 },
+    send: (_, status, value) => { receipt = { status, value }; } });
+  assert.deepEqual(queries, ['sessionData']);
+  assert.deepEqual(receipt, { status: 200, value: session.id });
+});

@@ -18,7 +18,7 @@ export async function handleContextApi({ hub, ctx, req, res, url, session, agent
       // Native replay supplies surface/request semantics for read-only panels.
       // It stays detached: no Agent activation, store attachment or log write.
       return readable ??= Session.create(id, inspection.events, inspection.meta,
-        inspection.inheritedEventCount, ctx.sessions.messageProjections, ctx.sessionData);
+        inspection.inheritedEventCount, ctx.sessions.messageProjections, ctx.get?.('sessionData'));
     }
     throw new Error('请选择一个可读取的会话');
   };

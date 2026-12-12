@@ -287,3 +287,17 @@ test('draft initialization delegates append, references and attachments to the n
   } } };
   assert.equal(initializeDraft(conversation, binding, options), 'preserved');
 });
+
+test('new model catalog namespace restores a saved choice without caching unavailable defaults', async t => {
+  const f = fixture(t), ctx = f.drafts.ctx, get = ctx.get;
+  delete ctx.remote.session.modelCatalog;
+  const catalog = async () => ({ ok: true, value: { default: { provider: 'missing', model: 'offline' },
+    groups: [{ id: 'native', models: f.models }] } });
+  ctx.get = key => key === 'remote.models' ? { catalog } : get(key);
+  await openAndRestore(f, 'current');
+  assert.equal(f.drafts.preferences().global?.model, undefined);
+  assert.deepEqual(f.notices, []);
+  f.drafts.rememberModel('current', otherModel);
+  await openAndRestore(f, 'current');
+  assert.deepEqual(f.rows.saved.selected, otherModel);
+});

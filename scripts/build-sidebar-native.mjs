@@ -42,6 +42,18 @@ source=replaceExactly(source,'function WorkspaceBrowser({','function WorkspaceBr
 source=replaceExactly(source,'function FlatList({','function FlatList({omdAllowReorder,','flat row ordering');
 source=replaceExactly(source,'function ViewOptionsMenu({','function ViewOptionsMenu({omdSection,','section view options');
 source=replaceExactly(source,'exports.apply=apply;','exports.WorkspaceBrowser=WorkspaceBrowser;exports.styles=WorkspaceBrowser_module_css_default;exports.ViewOptionsMenu=ViewOptionsMenu;exports.visibleSessionIds=visibleSessionIds;exports.apply=apply;','workspace exports');
+// Context menus switched from target identity to per-row opener identity.
+// A pinned/recent row and its workspace copy must not both light up.
+for (const kind of ['workspace', 'session']) {
+  const selector = kind === 'workspace' ? 'workspaceId===row.workspaceId' : 'sessionId===node.id';
+  const target = 'target=>target?.kind===`'+kind+'`&&target.value.'+selector;
+  source = replaceExactly(source, 'const menuOpen=useContextMenuTarget('+target+')',
+    'const menuOpener=(0,react.useId)();const menuOpen=useContextMenuTarget('+target+',menuOpener)', kind+' opener');
+  const button = 'renderFactorySlot(`contextMenu.button`,{target:{kind:`'+kind+'`';
+  source = replaceExactly(source, button, button.replace('{target:', '{opener:menuOpener,target:'), kind+' button');
+}
+source = replaceExactly(source, 'displayTitle:label}}),draggable:', 'displayTitle:label}},void 0,menuOpener),draggable:', 'workspace trigger');
+source = replaceExactly(source, 'onOpen(node.id)}}),onPointerEnter:', 'onOpen(node.id)}},menuOpener),onPointerEnter:', 'session trigger');
 source=ownClientStyles(source,{moduleId:name,owner:'oh-my-dsh',namespace:'oh-my-dsh/sidebar',count:3});
 await mkdir(new URL('lib/host/',root),{recursive:true});
 await writeFile(new URL('lib/host/sidebar-native.factory.mjs',root),`// ${name} ${version}; upstream SHA-256 ${hash}\nexport function createSidebarNative(require){\n${clientRegistration(source,name)}\nreturn registration.factory(require); }\n`);

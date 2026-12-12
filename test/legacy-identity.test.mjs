@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LEGACY_ID, LEGACY_PACKAGE, OMD_ID, currentSourceName, isOmdPreset } from '../src/legacy-identity.mjs';
 import { sourceName } from '../src/message-source.mjs';
-import { migrateLegacyDataDirectory, migrateLegacyProfilePatches } from '../src/legacy-migration.mjs';
+import { adaptOverlayPreset, installOverlayCompatibility, migrateLegacyDataDirectory, migrateLegacyProfilePatches } from '../src/legacy-migration.mjs';
 
 const home = t => { const dir = mkdtempSync(join(tmpdir(), 'omd-identity-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
 
@@ -77,4 +77,36 @@ test('profile rows, module names, default preset and settings receipt follow the
   if (process.platform !== 'win32') assert.equal(lstatSync(patchPath).mode & 0o777, 0o600);
   assert.equal(readFileSync(join(dir, `.${OMD_ID}-settings-v4.json`), 'utf8'), '{"imported":[]}\n');
   assert.equal(migrateLegacyProfilePatches({ dir, patchPath }, root).changed, false);
+});
+
+test('retired OMD tool overlays are migrated only inside their preset, including groups and Windows rows', () => {
+  const executor = { id: 'native-executor', name: '@deepseek-ai/dsh-tool-executor-native' };
+  const untouched = { plugins: [executor, { name: 'third-party/host/tool-bash' }] };
+  assert.equal(adaptOverlayPreset(untouched, true), untouched);
+  const rows = ['bash', 'pwsh', 'jobs'].map(tool => ({ name: 'oh-my-dsh/host/tool-' + tool, config: { promoteOnTimeout: false }, disabled: tool === 'pwsh' }));
+  const source = { id: 'custom', plugins: [executor, { group: true, config: rows }] };
+  const modern = adaptOverlayPreset(source, true);
+  assert.equal(modern.plugins[0].name, '@deepseek-ai/dsh-tool-registry-native');
+  assert.equal(adaptOverlayPreset(source, false).plugins[0], executor);
+  assert.deepEqual(modern.plugins[1].config, rows.map(row => ({ ...row, name: row.name.replace('oh-my-dsh/host/', '@deepseek-ai/dsh-') })));
+  assert.equal(adaptOverlayPreset(modern, true), modern);
+  assert.equal(rows[0].name, 'oh-my-dsh/host/tool-bash');
+});
+
+test('late install retries only broken, still registered presets and restores activation on disposal', async () => {
+  const config = { plugins: [{ name: 'oh-my-dsh/host/tool-jobs' }] };
+  const broken = { config, broken: 'never started' }, removed = { config, broken: 'unloaded' };
+  const mounted = { config, generation: {} }, calls = [];
+  const activate = async record => { calls.push(record.config.plugins[0].name); };
+  const registry = { definitions: new Map(Object.entries({ broken, removed, mounted })), activate };
+  let release;
+  installOverlayCompatibility({ get: () => ({ setRoot() {} }), effect(fn) { release = fn(); } }, registry);
+  registry.definitions.delete('removed');
+  await Promise.all([broken.ready, removed.ready]);
+  assert.deepEqual(calls, ['@deepseek-ai/dsh-tool-jobs']);
+  assert.equal(mounted.config, config);
+  await registry.activate({ config });
+  assert.equal(calls[1], '@deepseek-ai/dsh-tool-jobs');
+  release();
+  assert.equal(registry.activate, activate);
 });

@@ -101,9 +101,15 @@ export function installSidebarSections(ctx) {
   ctx.effect(() => {const style=document.createElement('style');style.textContent=css;document.head.append(style);return()=>style.remove();});
   ctx.slots.inject('sidebar.workspaces', () => decorateSlotComponent(ctx.slots,'sidebar.workspaces',(_key,entry)=>entry.locale==='workspace' && entry.children?.['sidebar.workspaces.session.row.action']?.kind==='list', () => {
     return function WorkspaceBrowser(props) {
-      const translate = useCallback((key, values) => key === 'group.ungrouped' ? t('recent') : key === 'delete.desc' ? t('deleteDesc', values) : props.t(key, values), [props.t]);
+      const translate = useCallback((key, values) => {
+        if (key === 'group.ungrouped') return t('recent');
+        if (key === 'delete.desc') return t('deleteDesc', values);
+        if (key === 'status.completed' && props.useContextMenuOpener) return props.t('status.unread', values);
+        return props.t(key, values);
+      }, [props.t, props.useContextMenuOpener]);
       const render = useCallback((element,state)=>state.wide?<Sections element={element} state={state} props={{...props,t:translate}} t={t} pin={id=>ctx.uiWorkspace.pinSession(id)}/>:element,[props,translate]);
-      return <native.WorkspaceBrowser {...props} t={translate} omdRender={render}/>;
+      const useMenuTarget = useCallback((select, id) => props.useContextMenuOpener(opener => opener === id), [props.useContextMenuOpener]);
+      return <native.WorkspaceBrowser {...props} useContextMenuTarget={props.useContextMenuTarget ?? useMenuTarget} t={translate} omdRender={render}/>;
     };
   }));
 }

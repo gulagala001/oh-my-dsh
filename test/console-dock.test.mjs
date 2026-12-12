@@ -38,14 +38,21 @@ test('real host controls render dock, console jumps and chart portals; resize an
     try { return require(name); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; return primitives(name); }
   }, module, module.exports);
   const { applyDock, BarChart, bindSidebar } = module.exports;
-  const entries = [], cleanups = [], jumps = [];
+  const original = () => React.createElement('span', null, 'native');
+  const entries = ['activity', 'usage'].map(id => ({ component: original, locale: 'chat',
+    options: { id, name: 'conversation.composer.dock' } }));
+  const cleanups = [], jumps = [];
   const off = bindSidebar({ openTab: (...args) => jumps.push(args) });
   const ctx = { slots: {
-    register(options, component) { entries.push({ options, component }); return () => {}; },
+    entries: () => entries, entriesOfSlot: () => entries, subscribe: () => () => {},
+    register(options, component) {
+      const row = { options, component }; entries.push(row);
+      return () => entries.splice(entries.indexOf(row), 1);
+    },
     inject(_name, setup) { cleanups.push(...setup()); },
   } };
-  applyDock(ctx, [{ id: 'activity', order: 0 }, { id: 'usage', order: 1 }]);
-  const props = { sessionId: 'synthetic', useSession: select => select({ subagent: null }),
+  applyDock(ctx);
+  const props = { sessionId: 'synthetic', usePerformanceUsage: select => select('detailed'), useSession: select => select({ subagent: null }),
     useSessions: select => select({ byId: { synthetic: { projectionValues: { agentPreset: 'oh-my-dsh' } } } }),
     useProjection: key => key === 'sessionStats' ? { turns: 1, steps: 2, decodeMs: 1000, decodeTokens: 10 }
       : { calls: 1, knownTotalTokens: 100, knownInputTokens: 90, uncachedInputTokens: 20, cacheReadTokens: 70, cacheWriteTokens: 0, outputTokens: 10 } };
@@ -61,9 +68,19 @@ test('real host controls render dock, console jumps and chart portals; resize an
   t.after(async () => {
     await act(() => root.unmount()); off(); cleanups.reverse().forEach(dispose => dispose());
     assert.equal(observers.size, 0);
+    assert.deepEqual(entries.map(row => row.component), [original, original]);
     dom.window.close();
     for (const [key, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; }
   });
+  const nativeUsage = { uncachedInputTokens: 20, cacheReadTokens: 70, cacheWriteTokens: 0, outputTokens: 10 };
+  const renderUsage = mode => act(async () => root.render(React.createElement(entries[1].component, {
+    ...props, useProjection: key => key === 'tokenUsage' ? nativeUsage : undefined,
+    usePerformanceUsage: select => select(mode),
+  })));
+  await renderUsage('compact');
+  assert.equal(document.body.textContent, 'native');
+  await renderUsage('detailed');
+  assert.match(document.body.textContent, /100 tok.*77.8%/);
   await act(async () => root.render(React.createElement(React.Fragment, null,
     ...entries.map(({ options, component }) => React.createElement(component, { ...props, key: options.id })),
     React.createElement(BarChart, { series: [{ label: '10:00', parts: { main: 100 } }], keys: [{ key: 'main', name: '主执行', color: 'blue' }] }))));

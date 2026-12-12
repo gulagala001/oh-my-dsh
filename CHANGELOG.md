@@ -1,3 +1,31 @@
+# Oh My DSH 1.10.1 · DSH 0.3.0-rc.1
+
+[中文](#zh-1101) · [English](#en-1101)
+
+<a id="zh-1101"></a>
+
+## 中文
+
+- 恢复左侧「置顶、工作区、最近」分组、右键菜单和统计栏的控制台跳转。修复历史会话无法读取上下文的问题。
+- 会话面板沿用 DSH 原生入口，补充工作流、来源和输出，无需开启电脑操作。模型选择器不再重复，支持进入和返回智能体团队设置。
+- 修复旧预设引用已移除的 OMD 工具导致新建会话失败，以及新会话读取模型偏好失败的问题。
+
+<a id="en-1101"></a>
+
+## English
+
+- Restored Pinned, Workspaces and Recent, row menus and console links in the statistics bar. Fixed context reads for older sessions.
+- Added workflows, sources and outputs to the native session panel without requiring Computer Use. Removed duplicate model controls and restored navigation to team settings.
+- Fixed session creation for presets referencing retired OMD tools and restored model preferences for new chats.
+
+## 安装 / Installation
+
+DSH **0.3.0-rc.1** · Node.js **^24.22.3 || >=26.13.1**
+
+[固定安装包 / Install package](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.1/oh-my-dsh-0.3.0-rc.1.omd.1.10.1.tgz) · [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.1/SHA256SUMS)
+
+---
+
 # Oh My DSH 1.10.0 · DSH 0.3.0-rc.1
 
 [中文](#zh-1100) · [English](#en-1100)

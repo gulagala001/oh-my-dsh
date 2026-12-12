@@ -1,9 +1,7 @@
 import { cacheRatio, tokenAmount } from '../monitor-format.mjs';
 import { Button as NativeButton } from '../native-controls.jsx';
-// Composer dock items. Native statistics entries are shadowed by the same id
-// at a lower priority (the documented ui-chat replacement rule); the native
-// readings are kept and each popover gains a jump into the OMD console.
-import React, { memo, useEffect, useState, useSyncExternalStore } from 'react';
+import { decorateSlotComponent } from '../slot-decoration.mjs';
+import React, { useEffect, useState } from 'react';
 import { IconDatabaseOutlineRegular, IconGaugeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives';
 import { api, qs, usePoll, usePopover, Popover, Steps, Button, Icon, Dot, cx } from './ui.jsx';
 import { k, ago } from './model.mjs';
@@ -31,8 +29,6 @@ function Pill({ seat, stat, icon, label, aria, title, value, children, footer, t
     <Popover seat={seat} title={title} value={value} icon={icon} footer={footer}>{children}</Popover>
   </span>;
 }
-// Compact mode keeps native plain readings: no dialogs.
-const Plain = ({ stat, icon, label }) => <span className="omc-pill-anchor" data-composer-stat={stat}><span className="omc-pill omc-pill-plain">{icon}<span className="omc-pill-label">{label}</span></span></span>;
 const Sep = () => <span className="omc-pill-sep" aria-hidden="true">·</span>;
 
 const speedOf = (stats,usage) => !(usage?.outputUnreported>0) && stats.decodeMs > 0 ? `${tps(stats.decodeTokens / (stats.decodeMs / 1000))} tok/s` : null;
@@ -67,47 +63,49 @@ function UsageRows({ usage, sessionId, open }) {
   </>;
 }
 
-function useStats(useProjection) {
-  const stats = useProjection?.('sessionStats'), usage = useProjection?.('tokenUsage');
-  const hasUsage = usage && (usage.calls > 0 || billed(usage) > 0 || usage.outputTokens > 0);
-  return { stats: stats && stats.steps > 0 ? stats : null, usage: hasUsage ? usage : null };
+// Native 0.3 reports four disjoint buckets. Keep richer OMD projections
+// (including missing-field counters) intact rather than inventing totals.
+function dockUsage(usage) {
+  if (!usage || 'knownTotalTokens' in usage) return usage;
+  const { uncachedInputTokens, cacheReadTokens, cacheWriteTokens, outputTokens } = usage;
+  if (![uncachedInputTokens, cacheReadTokens, cacheWriteTokens, outputTokens].every(Number.isFinite)) return;
+  const inputTotalTokens = uncachedInputTokens + cacheReadTokens + cacheWriteTokens;
+  const totalTokens = inputTotalTokens + outputTokens;
+  return { ...usage, inputTokens: uncachedInputTokens, inputTotalTokens, knownInputTokens: inputTotalTokens,
+    totalTokens, knownTotalTokens: totalTokens };
 }
 
-function ActivityPill({ stats, usage, mode, main }) {
+function ActivityPill({ stats, usage }) {
   const seat = usePopover(), speed = speedOf(stats,usage), icon = <IconGaugeOutlineRegular/>;
-  if (mode === 'compact') return speed ? <Plain stat="activity" icon={icon} label={speed}/> : null;
   const counts = `${stats.turns} 轮 ${stats.steps} 步`;
   return <Pill seat={seat} stat="activity" icon={icon} aria={speed ? `${counts} · ${speed}` : counts} title="会话统计"
-    label={<>{counts}{speed && <><Sep/>{speed}</>}</>} footer={main && <Jump section="calls" extra={{ kind: 'main' }}>主执行调用日志</Jump>}>
+    label={<>{counts}{speed && <><Sep/>{speed}</>}</>} footer={<Jump section="calls" extra={{ kind: 'main' }}>主执行调用日志</Jump>}>
     <ActivityRows stats={stats} usage={usage}/>
   </Pill>;
 }
-function UsagePill({ usage, mode, sessionId, main }) {
+function UsagePill({ usage, sessionId }) {
   const seat = usePopover(), icon = <IconDatabaseOutlineRegular/>, cache = cacheOf(usage);
   const cacheText = cache != null ? `缓存命中 ${cache}%` : null;
-  if (mode === 'compact') return cacheText ? <Plain stat="usage" icon={icon} label={cacheText}/> : null;
-  const total = usage.knownTotalTokens, totalText = `${tokenAmount(usage,tok)} tok`;
+  const totalText = `${tokenAmount(usage,tok)} tok`;
   return <Pill seat={seat} stat="usage" icon={icon} aria={cacheText ? `${totalText} · ${cacheText}` : totalText} title="Token 用量" value={`${tokenAmount(usage,exact)} tok`}
-    label={<>{totalText}{cacheText && <><Sep/>{cacheText}</>}</>} footer={main && <Jump section="overview">用量概览</Jump>}>
-    <UsageRows usage={usage} sessionId={sessionId} open={main && seat.open}/>
+    label={<>{totalText}{cacheText && <><Sep/>{cacheText}</>}</>} footer={<Jump section="overview">用量概览</Jump>}>
+    <UsageRows usage={usage} sessionId={sessionId} open={seat.open}/>
   </Pill>;
 }
 
-function createStats(readMode) {
-  const subscribe = readMode ? readMode.subscribe : () => () => {};
-  const snapshot = () => readMode?.get() === 'compact' ? 'compact' : 'detailed';
-  const useMode = () => useSyncExternalStore(subscribe, snapshot, snapshot);
-  const ActivityStat = memo(function ActivityStat(props) {
+function decorateStat({ component: Original, options: { id } }) {
+  return function Stat(props) {
     const main = useMainConversation(props);
-    const mode = useMode(), { stats,usage } = useStats(props.useProjection);
-    return stats ? <ActivityPill stats={stats} usage={usage} mode={mode} main={main}/> : null;
-  });
-  const UsageStat = memo(function UsageStat(props) {
-    const main = useMainConversation(props);
-    const mode = useMode(), { usage } = useStats(props.useProjection);
-    return usage ? <UsagePill usage={usage} mode={mode} sessionId={props.sessionId} main={main}/> : null;
-  });
-  return { activity: ActivityStat, usage: UsageStat };
+    const mode = props.usePerformanceUsage?.(value => value);
+    const stats = props.useProjection?.('sessionStats');
+    const usage = dockUsage(props.useProjection?.('tokenUsage'));
+    if (!main || mode !== 'detailed') return <Original {...props}/>;
+    if (id === 'activity' && stats?.steps > 0) return <ActivityPill stats={stats} usage={usage}/>;
+    if (id === 'usage' && usage && (usage.calls > 0 || billed(usage) > 0 || usage.outputTokens > 0)) {
+      return <UsagePill usage={usage} sessionId={props.sessionId}/>;
+    }
+    return <Original {...props}/>;
+  };
 }
 
 /** OMD context pipeline: preparing pulse, replaceable segments and savings. */
@@ -169,13 +167,13 @@ export function DreamDockItem(props) {
   </Pill>;
 }
 
-/** Register dock entries; native stat ids come from the bundled host (build-time detection). */
-export function applyDock(ctx, composerStats, readMode) {
-  const native = createStats(readMode);
-  ctx.slots.inject('conversation.composer.dock', function* () {
-    for (const { id, order } of composerStats) if (native[id]) {
-      yield ctx.slots.register({ name: 'conversation.composer.dock', id, order, priority: -10 }, native[id]);
-    }
+// The live chat owner supplies the mode hook. Keep its registration and
+// native fallback, including compact mode, missing projections and reloads.
+export function applyDock(ctx) {
+  const slot = 'conversation.composer.dock';
+  ctx.slots.inject(slot, function* () {
+    yield decorateSlotComponent(ctx.slots, slot, (_key, entry) => entry.locale === 'chat'
+      && ['activity', 'usage'].includes(entry.options.id), decorateStat);
     yield ctx.slots.register({ name: 'conversation.composer.dock', id: 'omd-context', order: 20 }, ContextDockItem);
     yield ctx.slots.register({ name: 'conversation.composer.dock', id: 'omd-dream', order: 21 }, props => <DreamDockItem {...props} ctx={ctx}/>);
   });

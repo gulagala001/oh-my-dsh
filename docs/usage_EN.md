@@ -33,7 +33,7 @@ The right-sidebar **OMD Console** has five pages, also linked from the input inf
 
 ## Tasks and progress
 
-The overview opens when a chat first has activity. Use the header icon to toggle it, or drag its edge to resize. Newest entries appear first. Background processes lists running jobs, with history behind the arrow. Turn off auto-open under Settings → Oh My DSH → Features.
+Open the session panel from the header. OMD adds workflows, sources and outputs to native sections without requiring Computer Use. On older hosts, drag the standalone overview's edge to resize it or disable auto-open in Settings → Oh My DSH → Features.
 
 State your goal, material, scope and completion criteria. For multi-step work, `todo_write` records your words and derived tasks; `verify_link` attaches each task's check commands and results.
 

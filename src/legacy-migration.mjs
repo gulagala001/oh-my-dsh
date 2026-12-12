@@ -103,11 +103,69 @@ export function migrateLegacyProfilePatches(profile, home, logger) {
   return { changed, config };
 }
 
+// Old OMD installs wrote host overlays into user-defined presets too. Adapt
+// only those compositions, in memory; never rewrite a user's profile or
+// replace their preset with a different one.
+export function adaptOverlayPreset(config, registry) {
+  let overlay = false;
+  function adapt(rows) {
+    let changed = false;
+    const next = rows.map(row => {
+      const match = /^oh-my-dsh\/host\/(tool-bash|tool-pwsh|tool-jobs)$/.exec(row?.name);
+      if (match) {
+        changed = overlay = true;
+        return { ...row, name: '@deepseek-ai/dsh-' + match[1] };
+      }
+      if (row?.group && Array.isArray(row.config)) {
+        const children = adapt(row.config);
+        if (children !== row.config) { changed = true; return { ...row, config: children }; }
+      }
+      if (registry && row?.name === '@deepseek-ai/dsh-tool-executor-native') {
+        changed = true;
+        return { ...row, name: '@deepseek-ai/dsh-tool-registry-native' };
+      }
+      return row;
+    });
+    return changed ? next : rows;
+  }
+  if (!Array.isArray(config?.plugins)) return config;
+  const plugins = adapt(config.plugins);
+  return overlay ? { ...config, plugins } : config;
+}
+
+export function installOverlayCompatibility(scope, registry) {
+  const { definitions, activate } = registry;
+  if (!(definitions instanceof Map) || typeof activate !== 'function') return;
+  const modern = typeof scope.get('tools')?.setRoot === 'function';
+  const own = Object.getOwnPropertyDescriptor(registry, 'activate');
+  function compatible(record) {
+    record.config = adaptOverlayPreset(record.config, modern);
+    return activate.call(this, record);
+  }
+  registry.activate = compatible;
+  scope.effect(() => () => {
+    if (registry.activate !== compatible) return;
+    if (own) Object.defineProperty(registry, 'activate', own); else delete registry.activate;
+  });
+  // The preset may have been registered first. Serialize with its original
+  // mount; never replace an active generation or resurrect an unloaded row.
+  for (const [id, record] of definitions) {
+    if (record.generation || adaptOverlayPreset(record.config, modern) === record.config) continue;
+    record.ready = Promise.resolve(record.ready).then(async () => {
+      if (registry.activate !== compatible || definitions.get(id) !== record || record.generation || !record.broken) return;
+      record.broken = undefined;
+      await registry.activate(record);
+    });
+  }
+}
+
 // Sessions created before the rename record the earlier preset id. The
 // registry resolves it to this preset, and clients receive the current id.
 export function installLegacyPresetAlias(ctx) {
   ctx.inject(['agentPresets', 'sessionProjections'], scope => {
-    const definitions = untrace(scope.agentPresets)?.definitions;
+    const registry = untrace(scope.agentPresets);
+    if (registry) installOverlayCompatibility(scope, registry);
+    const definitions = registry?.definitions;
     if (definitions instanceof Map) {
       const get = definitions.get, own = Object.getOwnPropertyDescriptor(definitions, 'get');
       const alias = function (id) { return get.call(this, id) ?? (id === LEGACY_ID ? get.call(this, OMD_ID) : undefined); };

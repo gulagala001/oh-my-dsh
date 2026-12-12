@@ -64,12 +64,13 @@ test('model trigger, current menu value and options preserve native inline label
   }
 });
 
-test('native model decoration preserves entry identity and its child render authority across mount/unmount', () => {
+for (const withPane of [false, true]) test(`native model decoration preserves entry identity and child render authority (pane: ${withPane})`, () => {
   const { applyModelPanel } = load('model'), name = 'conversation.input.model';
   function ModelSelect() {}
   const native = { options: { name, children: { [name + '.label']: { kind: 'single', scope: 'session', inline: true }, [name + '.options']: { kind: 'list', scope: 'session' } } },
     component: ModelSelect, locale: 'model', inject() {} };
   native.children = native.options.children;
+  if (withPane) native.children[name + '.pane'] = { kind: 'keyed', scope: 'session' };
   const listeners = new Set(), entries = [native], cleanups = [];
   const slots = {
     entries: key => key === name ? entries : [], entriesOfSlot: key => key === name ? entries : key === name + '.options' ? [{ component: () => null }] : [],
@@ -151,6 +152,28 @@ test('model saves reconcile native changes skipped during the write and let conf
     await act(async () => root.render(React.createElement(ModelPanel, props)));
     const click = async selector => act(async () => dom.window.document.querySelector(selector).click());
     await click('[aria-haspopup="dialog"]');
+    const options = {
+      ...props, hasOptions: true, renderSlot(name, owner, opts) {
+        if (name.endsWith('.label')) return opts.fallback;
+        if (name.endsWith('.options')) return React.createElement('button', { 'data-model-menu-pane': 'agent-team',
+          onClick: () => owner.openPane({ key: 'agent-team', title: '团队设置' }) }, '团队');
+        assert.equal(name, 'conversation.input.model.pane');
+        assert.equal(opts.entryKey, 'agent-team');
+        assert.equal(owner.locked, false);
+        return React.createElement('button', { id: 'team-control', onClick: owner.dismiss }, '完成');
+      },
+    };
+    await act(async () => root.render(React.createElement(ModelPanel, options)));
+    await click('.omd-effort-options-button');
+    await click('[data-model-menu-pane]');
+    assert.ok(document.querySelector('#team-control'));
+    await act(async () => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+    assert.equal(document.querySelector('#team-control'), null);
+    assert.equal(document.activeElement.dataset.modelMenuPane, 'agent-team');
+    await click('[data-model-menu-pane]');
+    await click('[aria-label="返回模型选项"]');
+    assert.ok(document.querySelector('[data-model-menu-pane]'));
+    await click('.omd-effort-options-button');
     const before = reads;
     await click('[aria-label="恢复默认思考强度"]');
     await act(async () => { server = newer; directory.current = newer.selected; revision++; for (const listener of listeners) listener(); });

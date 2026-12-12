@@ -5,7 +5,7 @@ import { decorateSlotComponent } from './slot-decoration.mjs';
 import { bindOverviewResize, readOverviewWidth, OVERVIEW_WIDTH_KEY } from './overview-panel-resize.mjs';
 
 /** One panel per conversation; the native content/composer keeps its mount. */
-export function installOverviewPanel(ctx) {
+export function installOverviewPanel(ctx, useNativePanel = () => false) {
   const panels = new Map(), listeners = new Set();
   let motionRevision = 0;
   let autoSince = Date.now();
@@ -65,11 +65,12 @@ export function installOverviewPanel(ctx) {
   }));
 
   function Layout({ sessionId, children }) {
-    const panel = usePanel(sessionId);
+    const panel = usePanel(sessionId), native = useNativePanel();
     const root = useRef(null), handle = useRef(null), resize = useRef(null), id = useId();
     const [width, setWidth] = useState(() => readOverviewWidth());
     const preferred = useRef(width); preferred.current = width;
     useLayoutEffect(() => {
+      if (native) return;
       const controller = bindOverviewResize({ root: root.current, handle: handle.current, preference: () => preferred.current,
         commit: value => {
           value = value === null ? null : Math.max(200, Math.min(480, value)); preferred.current = value; setWidth(value);
@@ -78,7 +79,7 @@ export function installOverviewPanel(ctx) {
       });
       resize.current = controller;
       return () => { controller.dispose(); resize.current = null; };
-    }, []);
+    }, [native]);
     useLayoutEffect(() => { resize.current?.cancel(); resize.current?.refresh(); }, [sessionId, panel.open, panel.sidebarExpanded]);
     useLayoutEffect(() => {
       if (!panel.motion) return;
@@ -88,13 +89,13 @@ export function installOverviewPanel(ctx) {
       return () => clearTimeout(timer);
     }, [sessionId, panel.motion]);
     const attach = useCallback(container => update(sessionId, { container }), [sessionId]);
-    return <div ref={root} className="omd-overview-layout" data-overview-open={panel.open || undefined} data-overview-animating={panel.motion || undefined}
+    return <div ref={root} className="omd-overview-layout" data-overview-open={!native && panel.open || undefined} data-overview-animating={panel.motion || undefined}
       data-overview-floating={panel.sidebarExpanded || undefined} style={{ '--omd-overview-preferred-width': width === null ? undefined : `${width}px` }}>
       <div className="omd-overview-chat">{children}</div>
-      <aside id={id} className="omd-overview-rail" aria-label="会话总览" aria-hidden={!panel.open} inert={panel.open ? undefined : ''}>
+      {!native && <aside id={id} className="omd-overview-rail" aria-label="会话总览" aria-hidden={!panel.open} inert={panel.open ? undefined : ''}>
         <div ref={handle} className="omd-overview-resize" role="separator" tabIndex={0} aria-label="调整会话总览宽度" aria-orientation="vertical" aria-controls={id} title="拖动调节宽度，双击恢复默认比例"/>
         <div ref={attach} className="omd-overview-surface"/>
-      </aside>
+      </aside>}
     </div>;
   }
   ctx.slots.inject('main.conversation', () => decorateSlotComponent(ctx.slots, 'main.conversation', () => true, original => {

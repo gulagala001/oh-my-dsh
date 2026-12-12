@@ -74,3 +74,10 @@ html[data-omd-reduce-effects] .omd-overview-resize::after { transition: none !im
 .omd-overview-native { height: 100%; }
 .omd-overview-content { background: var(--dsw-alias-bg-base, Canvas); height: 100%; overflow: auto; box-sizing: border-box; padding: 8px 12px; }
 .omd-overview-content nav { display: grid; justify-items: start; gap: 4px; }
+.omd-overview-content nav > section { width: 100%; min-width: 0; padding-block: 8px; }
+.omd-overview-content nav > section + section { border-top: 1px solid var(--dsw-alias-border-secondary, #8883); }
+.omd-overview-content h3 { margin: 0 6px 6px; font-size: 12px; color: var(--dsw-alias-label-secondary, GrayText); }
+.omd-overview-content [data-row-part="body"] { width: 100%; display: flex; align-items: center; gap: 6px; min-height: 30px; border: 0; border-radius: 6px; background: transparent; font: inherit; text-align: start; color: inherit; padding: 4px 6px; }
+.omd-overview-content button[data-row-part="body"]:hover { background: color-mix(in srgb, currentColor 7%, transparent); cursor: pointer; }
+.omd-summary-rows [data-row-part="content"] { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omd-summary-rows [data-row-part="meta"] { font-size: 12px; color: var(--dsw-alias-label-secondary, GrayText); }

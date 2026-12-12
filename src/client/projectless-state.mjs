@@ -163,18 +163,23 @@ export class ProjectlessDrafts {
     return restore.done;
   }
   async applyModelPreference(id, scope, signal, write) {
-    const catalog = checked(await this.ctx.remote.session.modelCatalog());
+    // The catalog moved to its own optional remote namespace in DSH 0.3.
+    const models = this.ctx.get?.('remote.models');
+    const catalog = checked(await (models?.catalog ? models.catalog() : this.ctx.remote.session.modelCatalog()));
     signal.throwIfAborted();
     // Snapshot the host default once. Automatic native selection also saves
     // the host-wide default; it must not leak one workspace into another.
-    if (!validModel(this.preferences().global?.model)) this.remember('global', { model: catalog.default });
+    const available = route => validModel(route) && catalog.groups.some(group => group.id === route.provider
+      && group.models.some(model => model.id === route.model));
+    if (!validModel(this.preferences().global?.model) && available(catalog.default)) {
+      this.remember('global', { model: catalog.default });
+    }
     const saved = this.preferences()[scope], global = this.preferences().global;
     const settings = validModel(saved?.model) ? saved : global;
     const preference = settings?.model;
     if (!validModel(preference)) return;
     if (!validModel(saved?.model)) this.remember(scope, { model: preference, modelMode: settings.modelMode, ultraEfforts: settings.ultraEfforts });
-    const available = catalog.groups.some(group => group.id === preference.provider && group.models.some(model => model.id === preference.model));
-    if (!available) {
+    if (!available(preference)) {
       throw Error(`记住的模型渠道 ${preference.provider} / ${preference.model} 当前不可选`);
     }
     const session = this.ctx.sessions.binding(id).session;

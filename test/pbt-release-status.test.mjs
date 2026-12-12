@@ -96,11 +96,13 @@ test('stable and preview host artifacts survive exact UTF-8 feed limits, without
     const versions = [stable, ...bridges, ...Array.from({ length: count }, (_, i) => aligned(5, '1.10.' + i))];
     const entries = versions.map(v => ({ ...row(v), notes: ['中文🌱'.repeat(width)] }));
     const actual = await reconcile(feed(entries), versions.map(assetSet).reverse(), read);
-    assert(actual.releases.length <= 500);
+    assert(actual.releases.length + actual.nativeReleases.length <= 500);
     assert(Buffer.byteLength(JSON.stringify(actual, null, 2) + '\n') <= 256 * 1024);
     assert.equal(releaseHostVersion(stable), '1.0.0');
-    for (const v of [...bridges, stable, versions.at(-1)]) assert(actual.releases.some(r => r.version === v && !r.unpublished));
-    assert.equal(actual.releases[0].version, stable);
+    for (const v of [...bridges, versions.at(-1)]) assert(actual.releases.some(r => r.version === v && !r.unpublished));
+    assert.equal(actual.releases[0].version, versions.at(-1));
+    assert(!actual.releases.some(r => r.version === stable));
+    assert.deepEqual(actual.nativeReleases.map(r => [r.version, Boolean(r.unpublished)]), [[stable, false]]);
     assert.deepEqual(await reconcile(actual, versions.map(assetSet), read), actual);
   }
   const duplicate = assetSet(aligned(5, '1.9.5'));

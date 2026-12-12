@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState, useS
 import { createPortal } from 'react-dom';
 import { Button, Menu } from './native-controls.jsx';
 import { decorateSlotComponent } from './slot-decoration.mjs';
+import { nativeOverviewStore } from './overview-preference.mjs';
 import { installOverviewPanel } from './session-overview-panel.jsx';
 import { whalePath } from './brand.mjs';
 import { collectAgents, childAddress, whaleColor, projection, AGENTS_KIND, JOBS_KIND, SOURCES_KIND, OUTPUTS_KIND } from './session-overview.mjs';
@@ -15,10 +16,46 @@ const entriesFor = (slots, name, accept) => ({ ctx: slots.ctx,
 
 const sections = { agents: '子智能体与任务', jobs: '后台进程', sources: '来源', outputs: '输出内容' };
 
+const statusLabels = { running: '进行中', provisioning: '准备中', completed: '已完成', failed: '失败', cancelled: '已取消', interrupted: '已中断', idle: '空闲', external: '外部' };
+
+function SummaryRows({ overview, section, dismissOverlay, standalone = false }) {
+  const workflows = section === 'workflows';
+  const rows = section === 'agents' ? overview.rows : overview[section];
+  const page = workflows ? 'agents' : section;
+  const [error, setError] = useState('');
+  const run = async action => {
+    try { setError(''); await action(); dismissOverlay?.(); }
+    catch (reason) { setError(reason.message || String(reason)); }
+  };
+  if (!rows.length && section !== 'sources' && !standalone) return null;
+  const line = (id, label, action, icon, status) => {
+    const Body = action ? 'button' : 'span';
+    return <div key={id} data-session-panel-row="">
+      <Body data-row-part="body" type={action ? 'button' : undefined} onClick={action && (() => run(action))} title={label}>
+        <span data-row-part="icon" aria-hidden="true">{icon}</span>
+        <span data-row-part="content">{label}</span>
+        {status && <span data-row-part="meta">{status}</span>}
+      </Body>
+    </div>;
+  };
+  return <div className="omd-summary-rows">
+    {rows.slice(0, 5).map(row => {
+      if (section === 'agents') return line(row.id, row.label, row.available && childAddress(row) ? () => overview.openAgent(row) : undefined, <Whale id={row.id}/>, statusLabels[row.status]);
+      if (section === 'jobs') return line(row.id, row.title || row.command || row.id, () => overview.openJob(row.id), '›_', '进行中');
+      if (workflows) return line(row.groupId, row.data.name || row.id, () => overview.openPage(page), '↳');
+      return line(row.id, row.label, row.path || row.url ? () => overview.openResource(row) : undefined, row.url ? '↗' : '▤');
+    })}
+    {section === 'sources' && line('add', '添加来源', overview.addSources, '＋')}
+    {(rows.length > 0 || standalone) && line('all', '查看全部 · ' + (sections[page] || page), () => overview.openPage(page), '›')}
+    {error && <div role="alert">{error}</div>}
+  </div>;
+}
+
 function ResourceOverview({ variant = 'summary', overview, panels = [] }) {
   if (variant === 'summary') return <nav aria-label="会话资源">{Object.entries(sections).filter(([section]) => section !== 'jobs' || overview.hasJobs).map(([section, label]) =>
-    <Button key={section} size="sm" variant="ghost" onClick={() => overview.openPage(section)}>{label} · {
-      section === 'agents' ? overview.rows.length : section === 'jobs' ? overview.jobs.length : overview[section].length}</Button>)}</nav>;
+    <section key={section}><h3>{label} · {section === 'agents' ? overview.rows.length : overview[section].length}</h3>
+      <SummaryRows overview={overview} section={section} standalone/>
+    </section>)}</nav>;
   if (variant === 'detail') return <div><Button size="sm" onClick={() => overview.openPage('agents')}>返回子智能体</Button> {overview.detail.label}</div>;
   if (variant === 'agents') return <>{panels.map(panel => <section key={panel.id}><h3>{panel.title}</h3>{panel.content}</section>)}
     {overview.rows.map(row => <Button key={row.id} size="sm" variant="ghost" disabled={!row.available || !childAddress(row)} onClick={() => overview.openAgent(row)}>{row.label} · {row.status}</Button>)}
@@ -31,7 +68,9 @@ function ResourceOverview({ variant = 'summary', overview, panels = [] }) {
 }
 
 export function applySessionOverview(ctx) {
-  const usePanel = installOverviewPanel(ctx);
+  const sectionSlot = 'conversation.session.panel.section';
+  const nativePanelStore = nativeOverviewStore(ctx.slots);
+  const useNativePanel = () => useSyncExternalStore(nativePanelStore.subscribe, nativePanelStore.getSnapshot);
   // Filter the host guide only: standalone OpenCU and existing resource tabs
   // keep their registrations and behavior.
   const hiddenGuideKinds = new Set([AGENTS_KIND, JOBS_KIND, SOURCES_KIND, OUTPUTS_KIND]);
@@ -61,6 +100,16 @@ export function applySessionOverview(ctx) {
   const notify = () => { for (const listener of listeners) listener(); };
   const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
   const useOverview = sessionId => useSyncExternalStore(subscribe, () => states.get(sessionId));
+  const usePanel = installOverviewPanel(ctx, useNativePanel);
+  ctx.slots.inject(sectionSlot, () => {
+    const dispose = ['workflows', 'sources', 'outputs'].map((section, index) =>
+      ctx.slots.register({ name: sectionSlot, id: 'omd-' + section, order: 500 + index,
+        label: sections[section] ?? '工作流' }, function NativeSection({ sessionId, dismissOverlay }) {
+        const overview = useOverview(sessionId);
+        return overview ? <SummaryRows key={sessionId} overview={overview} section={section} dismissOverlay={dismissOverlay}/> : null;
+      }));
+    return () => dispose.reverse().forEach(off => off());
+  });
   const pageKinds = { agents: AGENTS_KIND, jobs: JOBS_KIND, sources: SOURCES_KIND, outputs: OUTPUTS_KIND };
   const pageKind = section => section === 'sources' && presenter !== ResourceOverview && ctx.sidebarRightTabs.get('opencu-sources') ? 'opencu-sources' : pageKinds[section];
   const openPage = (sessionId, section, params = {}) => ctx.sidebarRight.openTabIn(sessionId, pageKind(section), { revealIfOpened: true, params: { ...params, nonce: Date.now() } });
@@ -116,6 +165,7 @@ export function applySessionOverview(ctx) {
     scope.effect(() => scope.locale.register('omdOverviewJobs', jobsNative.locale));
     function Header(props) {
       const { sessionId } = props;
+      const nativePanel = useNativePanel();
       const summaryPanel = usePanel(sessionId);
       const sessions = props.useSessions(value => value), statuses = props.useSessionStatus(value => value);
       const jobRows = useStore(scope.jobs.state)?.rows?.[sessionId];
@@ -160,8 +210,8 @@ export function applySessionOverview(ctx) {
       const hasContent = Boolean(data.outputs.length || data.sources.length || data.rows.length || data.teams.length || data.workflows.length || data.jobs.length || computerActive);
       const blank = sessions.byId?.[sessionId]?.blank === true;
       useLayoutEffect(() => {
-        if (summaryPanel.container) summaryPanel.observeContent(blank, data.ready, hasContent, durable?.createdAt);
-      }, [summaryPanel.container, summaryPanel.observeContent, blank, data.ready, hasContent, durable?.createdAt]);
+        if (!nativePanel && summaryPanel.container) summaryPanel.observeContent(blank, data.ready, hasContent, durable?.createdAt);
+      }, [nativePanel, summaryPanel.container, summaryPanel.observeContent, blank, data.ready, hasContent, durable?.createdAt]);
       useLayoutEffect(() => { states.set(sessionId, data); notify(); }, [sessionId, data]);
       useEffect(() => () => { states.delete(sessionId); notify(); }, [sessionId]);
       const [popover, setPopover] = useState(false);
@@ -169,7 +219,7 @@ export function applySessionOverview(ctx) {
       const open = docked ? summaryPanel.open : popover;
       useEffect(() => { setPopover(false); }, [sessionId, docked]);
       const hasMonitor = useSyncExternalStore(subscribe, () => monitorOwners.has(sessionId));
-      if (hasMonitor) return null;
+      if (nativePanel || hasMonitor) return null;
       const content = <div className="omd-overview-content"><Overview sessionId={sessionId} overview={data}/></div>;
       const button = <Button size="sm" variant="ghost" aria-label="会话总览" title="会话总览" aria-expanded={open} aria-pressed={open}
         aria-haspopup={docked ? undefined : 'menu'} onClick={() => docked ? summaryPanel.toggle() : setPopover(value => !value)}>
@@ -207,6 +257,9 @@ export function applySessionOverview(ctx) {
             activeComputers.add(props.sessionId); notify();
             return () => { activeComputers.delete(props.sessionId); notify(); };
           }, [active, props.sessionId]);
+          // Keep live computer controls, not a second session overview.
+          const nativePanel = useNativePanel();
+          if (nativePanel) return active ? <Original {...props}/> : null;
           return <>{panel.container && createPortal(<div className="omd-overview-native" ref={attach}/>, panel.container)}
             <Original {...props} overview={data} summaryPanel={panel.container && target ? { ...panel, container: target } : undefined}/></>;
         };
