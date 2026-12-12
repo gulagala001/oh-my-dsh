@@ -59,3 +59,12 @@ test('a host change cannot silently replace a fixed install entry; a read failur
   const failed = await inspectMarketRelease(pkg, fixture({ unavailable: true }));
   assert.equal(failed.catalog.error, 'catalog offline'); assert.equal(failed.catalog.tarball, null);
 });
+
+test('RC1 releases use the runtime peers, not the SDK retained for legacy builds', () => {
+  const native = { ...pkg, version: '0.3.0-rc.1.omd.1.10.0', engines: { dsh: '*' },
+    devDependencies: { '@deepseek-ai/dsh': '0.2.2-rc.5' },
+    peerDependencies: { '@deepseek-ai/dsh-llm': '0.3.0-rc.1', '@deepseek-ai/cordis': '4.2.0', '@deepseek-ai/schemastery': '3.20.0' } };
+  assert.equal(releaseTarget(native).hostVersion, '0.3.0-rc.1');
+  native.peerDependencies['@deepseek-ai/dsh-session'] = '0.2.2-rc.5';
+  assert.throws(() => releaseTarget(native), /conflicting release SDK/);
+});

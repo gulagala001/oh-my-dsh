@@ -126,7 +126,13 @@ export const checkUnharnessedInventory = files => checkInventory(python, files);
 function materialize(spec, project, { verify = false, offline = process.env.npm_config_offline === 'true' } = {}) {
   project = realpathSync(project);
   const folder = join(project, 'vendor', spec.folder), { label } = spec;
-  const inputs = checkInventory(spec, JSON.parse(readFileSync(folder + '.json')).files);
+  const manifest = JSON.parse(readFileSync(folder + '.json'));
+  // The RC1 browser distribution intentionally omits the native helper
+  // sources. Pin its complete subset independently, not a partial match.
+  const browserOnly = spec === openCU && manifest.policy === 'dsh-browser-enhancement';
+  const inputs = checkInventory(browserOnly ? { ...spec,
+    inventory: '83630aa9ca8b97b08218130b0ae5e2a8baa26c3b827e5fd2328f27c34896deb4',
+  } : spec, manifest.files);
   if (realpathSync(folder) !== folder) throw Error('Linked ' + label + ' distribution');
   const exists = name => existingInput(folder, name, inputs.get(name).digest, label);
   const missing = new Map([...inputs].filter(([name]) => !exists(name) || verify));

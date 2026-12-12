@@ -8,7 +8,7 @@ Find your symptom below. Keep the full error from the first failure; reinstallin
 
 ## Check that OMD is in the right place
 
-1. **Version**: the current version in **Settings → Oh My DSH → About** is the OMD that is running; the latest version is only what is online. Check the DSH version separately. OMD 1.9.9 uses one package across DSH versions. DSH 0.2.2 builds rc.3, rc.4 and rc.5 can all use it. You can also try the same package on other versions.
+1. **Version**: the current version in **Settings → Oh My DSH → About** is the OMD that is running; the latest version is only what is online. Check the DSH version separately. OMD 1.10.0 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2.
 2. **Desktop or web**: the desktop app installs into the `desktop` profile, the web version into the profile in its start command, and the two do not share plugins.
 3. **Data directory**: the web default is `.dsh` in your user folder. With `pnpm start` from source it is `data/dsh/` in the repository, profile `oh-my-dsh`, port 3083.
 4. **Fully restart and try once**: wait for tasks to finish, fully quit and reopen the desktop app or restart the web service. Create an Oh My DSH session and send a message; after an upgrade, also open an old session.
@@ -25,7 +25,7 @@ The repository is `gulagala001/oh-my-dsh` and the package is `oh-my-dsh`. Use th
 
 | Symptom | What to do |
 | --- | --- |
-| `pnpm` not found, or Node is too old | The web version and source need Node.js 24.9.0+ and pnpm. The desktop app has its own runtime; install plugins inside the app and do not replace it with system Node |
+| `pnpm` not found, or Node is too old | The web version and source need Node.js 24.22.3 (24.x) / ≥26.13.1 and pnpm. The desktop app has its own runtime; install plugins inside the app and do not replace it with system Node |
 | Install says it is incompatible with DSH | Install the universal package from the [installation guide](install_EN.md). If it still fails, record the DSH version and first installation error |
 | Build scripts were not approved | See [install scripts were blocked](upgrade_EN.md#build-approval) |
 | Offline check reports missing `node_modules` or a broken manifest | Plain source packages have no offline dependencies. Prepare again on a computer with the same system and architecture, as in [offline install](#offline) |
@@ -79,7 +79,7 @@ If enhanced features fail to load, OMD keeps basic chat working and shows the fi
 
 The `.tgz` in a release is only the plugin, without dependencies. An offline package cannot move across systems or architectures; for Windows x64, prepare it on another Windows x64 computer. Do not just zip a directory after `pnpm install`, because its links break on another computer.
 
-On an online computer with the same system and architecture as the target, get the OMD source, Node.js 24.9.0+ and pnpm 11.28.5, and run this from the source root. The output directory must be outside the source and must not exist yet:
+On an online computer with the same system and architecture as the target, get the OMD source, Node.js 24.22.3 (24.x) / ≥26.13.1 and pnpm 11.28.5, and run this from the source root. The output directory must be outside the source and must not exist yet:
 
 ```powershell
 node scripts/prepare-host-sdk.mjs

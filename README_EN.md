@@ -2,16 +2,16 @@
 
 <h1 align="center">Oh My DSH</h1>
 
-> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · Use the RC1 .tgz asset. The installation links below are for DSH 0.2.2. Your default preset stays in place. Choose **Oh My DSH** or **OMD PTC** for a new session. For browser enhancements, enable DSH Computer Use first, then enable the enhancement in **Settings → Oh My DSH → Features**.
+> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · For earlier DSH versions, use a [matching release](https://github.com/gulagala001/oh-my-dsh/releases). Your default preset stays in place. Choose **Oh My DSH** or **OMD PTC** for a new session. For browser enhancements, enable DSH Computer Use first, then enable the enhancement in **Settings → Oh My DSH → Features**.
 
 <p align="center"><strong>A more capable DSH workspace for sustained work.</strong><br>DeepSeek Harness plugin</p>
 
 <p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
 
 <p align="center">
-  <a href="https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.2.2-rc.5.omd.1.9.9"><img alt="OMD 1.9.9" src="https://img.shields.io/badge/release-OMD%201.9.9-0969da?style=flat-square"></a>
+  <a href="https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.0"><img alt="OMD 1.10.0" src="https://img.shields.io/badge/release-OMD%201.10.0-0969da?style=flat-square"></a>
   <a href="https://github.com/gulagala001/oh-my-dsh/releases"><img alt="GitHub total downloads" src="https://img.shields.io/github/downloads/gulagala001/oh-my-dsh/total?style=flat-square&amp;label=GitHub%20total%20downloads&amp;color=0969da"></a>
-  <a href="#readme-install"><img alt="DSH 0.2.2 rc.3 / rc.4 / rc.5" src="https://img.shields.io/badge/DSH-0.2.2%20rc.3%20%2F%20rc.4%20%2F%20rc.5-0969da?style=flat-square"></a>
+  <a href="#readme-install"><img alt="DSH 0.3.0-rc.1" src="https://img.shields.io/badge/DSH-0.3.0--rc.1-0969da?style=flat-square"></a>
   <a href="https://github.com/gulagala001/oh-my-dsh/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/gulagala001/oh-my-dsh?style=flat-square&amp;color=0969da"></a>
 </p>
 
@@ -28,17 +28,17 @@
 
 ## Quick start
 
-**Requires:** DSH and Node.js **24.9.0+**. DSH 0.2.2 builds rc.3, rc.4 and rc.5 use the same package. OMD uses the models you configured in DSH.
+**Requires:** DSH and Node.js **24.22.3 (24.x) / ≥26.13.1**. OMD 1.10.0 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2. OMD uses the models you configured in DSH.
 
 ### 1. Install
 
 In DSH, open **Plugins → Add plugin** and paste:
 
 ```text
-https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/oh-my-dsh-0.2.2-rc.5.omd.1.9.9.tgz
+https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/oh-my-dsh-0.3.0-rc.1.omd.1.10.0.tgz
 ```
 
-Let running tasks finish, then enable OMD or restart DSH when prompted. Your settings and conversations stay. For older DSH versions, upgrading and removal, see the [installation guide](docs/install_EN.md). Checksums: [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/SHA256SUMS).
+Let running tasks finish, then enable OMD or restart DSH when prompted. Your settings and conversations stay. For older DSH versions, upgrading and removal, see the [installation guide](docs/install_EN.md). Checksums: [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/SHA256SUMS).
 
 > DSH controls file access, command approvals and sandbox settings.
 

@@ -2,9 +2,9 @@
 
 [English](install_EN.md) · [首页](../README.md) · [升级](upgrade.md) · [首次使用](getting-started.md)
 
-> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · 请下载 RC1 的 .tgz 包。下方旧版安装链接供 DSH 0.2.2 使用。
+> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · 旧版 DSH 请使用[历史发行包](https://github.com/gulagala001/oh-my-dsh/releases)。
 
-**需要：** DSH 和 Node.js **24.9.0+**。DSH 0.2.2 系列的 rc.3、rc.4、rc.5 都可以使用同一个包，其他版本也可以直接尝试。OMD 已经内置 OpenCU，不用再单独装。还没有 DSH 的话，先装 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
+**需要：** DSH 和 Node.js **24.22.3 (24.x) / ≥26.13.1**。OMD 1.10.0 面向 DSH 0.3.0 RC1，旧版 DSH 请使用对应的历史包。OMD 已经内置 OpenCU，不用再单独装。还没有 DSH 的话，先装 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。
 
 下面两种方式选一种。已经装过 OMD 的，先看[升级](upgrade.md)备份数据。
 
@@ -12,19 +12,19 @@
 
 ## 在"添加插件"里安装
 
-1. 在 DSH 的"关于"里看 DSH 的完整版本，比如 0.2.2-rc.5。这是 DSH 的版本，不是 OMD 的。
+1. 在 DSH 的"关于"里看 DSH 的完整版本，比如 0.3.0-rc.1。这是 DSH 的版本，不是 OMD 的。
 2. 等手头的任务跑完。
 3. 点左侧 **插件**，再点右上角 **＋ 添加插件**，粘贴：
 
    ```text
-   https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/oh-my-dsh-0.2.2-rc.5.omd.1.9.9.tgz
+   https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/oh-my-dsh-0.3.0-rc.1.omd.1.10.0.tgz
    ```
 
 4. 点 **安装**，装完确认 Oh My DSH 已启用。
 5. 完整退出再打开桌面版；网页版要重启原来的 Web 服务，只刷新网页不算。
 6. 新建会话，预设选 **Oh My DSH**。
 
-安装包名前半段记录构建时的 DSH SDK 版本，`omd.` 后面的才是 OMD 版本。请用上面的固定安装包，不要直接装仓库的 main 分支，也不用下载 Source code 或 host-adapters.zip。校验文件：[SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/SHA256SUMS)。
+安装包名前半段记录构建时的 DSH SDK 版本，`omd.` 后面的才是 OMD 版本。请用上面的固定安装包，不要直接装仓库的 main 分支，也不用下载 Source code 或 host-adapters.zip。校验文件：[SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/SHA256SUMS)。
 
 安装报错时先核对 DSH 版本。提示"构建脚本未批准"时，看[安装脚本处理](upgrade.md#build-approval)。
 
@@ -70,7 +70,7 @@
 
 ```sh
 dsh --version
-dsh plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/oh-my-dsh-0.2.2-rc.5.omd.1.9.9.tgz
+dsh plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/oh-my-dsh-0.3.0-rc.1.omd.1.10.0.tgz
 ```
 
 然后按原来的方式启动，数据目录和端口都不变。
@@ -78,8 +78,8 @@ dsh plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/d
 第一次用网页版（Windows 请用 PowerShell 7）：
 
 ```sh
-npx --yes @deepseek-ai/dsh@0.2.2-rc.5 plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/oh-my-dsh-0.2.2-rc.5.omd.1.9.9.tgz
-npx --yes @deepseek-ai/dsh@0.2.2-rc.5 --profile web
+npx --yes @deepseek-ai/dsh@0.3.0-rc.1 plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/oh-my-dsh-0.3.0-rc.1.omd.1.10.0.tgz
+npx --yes @deepseek-ai/dsh@0.3.0-rc.1 --profile web
 ```
 
 打开终端打印出来的完整登录链接。数据默认在用户目录的 `.dsh`，默认端口 3080。已经装过 DSH 的不要用这段命令另起一套。
@@ -88,7 +88,7 @@ macOS 桌面版默认位置的命令行：
 
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" --version
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/oh-my-dsh-0.2.2-rc.5.omd.1.9.9.tgz
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/oh-my-dsh-0.3.0-rc.1.omd.1.10.0.tgz
 ```
 
 Windows 桌面版建议直接用插件页安装。

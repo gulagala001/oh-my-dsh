@@ -53,6 +53,9 @@ for (const repo of selection.length ? selection : repos) {
       await copyFile(from, to);
     }
     if (omd) {
+      // A release tag also contains the development sources. Repacking that
+      // tag must exclude the same legacy desktop helper as this staged build.
+      pkg.files.push('!vendor/opencu/native/**');
       const file = join(stage, 'vendor/opencu.json');
       const inventory = JSON.parse(await readFile(file));
       inventory.policy = 'dsh-browser-enhancement';

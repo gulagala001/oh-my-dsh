@@ -1,4 +1,4 @@
-import { buildVersion } from './host-targets.mjs';
+import { buildVersion, hostTargets } from './host-targets.mjs';
 import { readFile, writeFile, mkdir, appendFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,15 @@ export function releaseTarget(pkg) {
   const repository = (pkg.repository?.url ?? '').replace(/^git\+/, '').replace(/\.git$/, '').replace(/^https:\/\/github.com\//, '');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[\w.-]+$/.test(pkg.name)
     || !/^[\w.+-]+$/.test(pkg.version) || typeof pkg.engines?.dsh !== 'string') throw Error('Invalid package release identity');
-  const hostVersion = buildVersion(pkg);
+  // Native packages retain the old development SDK for compiling optional
+  // legacy factories. Validate the runtime host against the entire peer set.
+  const native = /^(0[.]3[.]0-[^.]+[.]\d+)[.]omd[.]/.exec(pkg.version)?.[1];
+  const pin = native && hostTargets[native], peers = pkg.peerDependencies;
+  const hostVersion = native ? (pin && peers?.['@deepseek-ai/dsh-llm'] === native
+    && peers['@deepseek-ai/cordis'] === pin.cordisVersion
+    && peers['@deepseek-ai/schemastery'] === pin.schemaVersion
+    && Object.entries(peers).every(([key, version]) => !key.startsWith('@deepseek-ai/dsh-') || version === native)
+    ? native : null) : buildVersion(pkg);
   if (!hostVersion) throw Error('Invalid or conflicting release SDK');
   const tag = 'v' + pkg.version, filename = `${pkg.name}-${pkg.version}.tgz`;
   return { repository, version: pkg.version, hostVersion, tag, filename,

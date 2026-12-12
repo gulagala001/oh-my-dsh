@@ -2,16 +2,16 @@
 
 <h1 align="center">Oh My DSH</h1>
 
-> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · 请下载 RC1 的 .tgz 包。下方旧版安装链接供 DSH 0.2.2 使用。 安装后保留原有默认预设。需要专属功能时新建会话选择 **Oh My DSH** 或 **OMD PTC**。电脑操作请先在 **插件 → 更多** 开启 **自动电脑操作**，再到 **设置 → Oh My DSH → 功能** 开启 **OMD 电脑操作增强**。
+> **[DSH 0.3.0 RC1 · 1.10.0](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · 旧版 DSH 请使用[历史发行包](https://github.com/gulagala001/oh-my-dsh/releases)。 安装后保留原有默认预设。需要专属功能时新建会话选择 **Oh My DSH** 或 **OMD PTC**。电脑操作请先在 **插件 → 更多** 开启 **自动电脑操作**，再到 **设置 → Oh My DSH → 功能** 开启 **OMD 电脑操作增强**。
 
 <p align="center"><strong>更顺手的 DSH 工作台，更连贯的长任务。</strong><br>DeepSeek Harness 插件</p>
 
 <p align="center"><strong>简体中文</strong> · <a href="README_EN.md">English</a></p>
 
 <p align="center">
-  <a href="https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.2.2-rc.5.omd.1.9.9"><img alt="OMD 1.9.9" src="https://img.shields.io/badge/release-OMD%201.9.9-0969da?style=flat-square"></a>
+  <a href="https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.0"><img alt="OMD 1.10.0" src="https://img.shields.io/badge/release-OMD%201.10.0-0969da?style=flat-square"></a>
   <a href="https://github.com/gulagala001/oh-my-dsh/releases"><img alt="GitHub 累计下载" src="https://img.shields.io/github/downloads/gulagala001/oh-my-dsh/total?style=flat-square&amp;label=GitHub%20total%20downloads&amp;color=0969da"></a>
-  <a href="#readme-install"><img alt="DSH 0.2.2 rc.3 / rc.4 / rc.5" src="https://img.shields.io/badge/DSH-0.2.2%20rc.3%20%2F%20rc.4%20%2F%20rc.5-0969da?style=flat-square"></a>
+  <a href="#readme-install"><img alt="DSH 0.3.0-rc.1" src="https://img.shields.io/badge/DSH-0.3.0--rc.1-0969da?style=flat-square"></a>
   <a href="https://github.com/gulagala001/oh-my-dsh/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/gulagala001/oh-my-dsh?style=flat-square&amp;color=0969da"></a>
 </p>
 
@@ -28,17 +28,17 @@
 
 ## 快速开始
 
-**需要：** DSH 和 Node.js **24.9.0+**。DSH 0.2.2 系列的 rc.3、rc.4、rc.5 都可以使用同一个包，其他版本也可以直接尝试。模型用你在 DSH 里配好的。
+**需要：** DSH 和 Node.js **24.22.3 (24.x) / ≥26.13.1**。OMD 1.10.0 面向 DSH 0.3.0 RC1，旧版 DSH 请使用对应的历史包。模型用你在 DSH 里配好的。
 
 ### 1. 安装
 
 在 DSH 里打开 **插件 → ＋ 添加插件**，粘贴：
 
 ```text
-https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/oh-my-dsh-0.2.2-rc.5.omd.1.9.9.tgz
+https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/oh-my-dsh-0.3.0-rc.1.omd.1.10.0.tgz
 ```
 
-等手头的任务跑完，按提示启用或重启 DSH，原来的设置和会话都还在。旧版 DSH、升级和卸载见[安装指南](docs/install.md)，校验文件：[SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.9/SHA256SUMS)。
+等手头的任务跑完，按提示启用或重启 DSH，原来的设置和会话都还在。旧版 DSH、升级和卸载见[安装指南](docs/install.md)，校验文件：[SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.0/SHA256SUMS)。
 
 > 文件、命令和沙箱权限沿用 DSH 当前配置。
 

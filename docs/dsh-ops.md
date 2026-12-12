@@ -10,7 +10,7 @@
 
 | 项目 | 要求 |
 | --- | --- |
-| DSH | 0.2.2-rc.5，优先使用对应宿主的构建 |
+| DSH | 仅提供 0.2.2 的历史包，不适用于当前 0.3.0 RC1。 |
 | 平台 | Windows x64、Linux x64、macOS Apple Silicon |
 | Shell | Linux／macOS 用本机 Bash；Windows 用随包的可选 Bash，PowerShell 由 DSH 管理 |
 
@@ -26,8 +26,8 @@ Intel Mac、Linux ARM64、Windows ARM64 没有安装包。
 
 | DSH | 安装包 | 校验 |
 | --- | --- | --- |
-| 0.2.2-rc.5 | [dsh-ops-0.2.2-rc.5.ops.0.1.0.tgz](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.0/dsh-ops-0.2.2-rc.5.ops.0.1.0.tgz) | [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.0/SHA256SUMS) |
 <!-- history -->
+| 0.2.2-rc.5 | [dsh-ops-0.2.2-rc.5.ops.0.1.0.tgz](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.0/dsh-ops-0.2.2-rc.5.ops.0.1.0.tgz) | [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.5.omd.1.9.0/SHA256SUMS) |
 | 0.2.2-rc.4 | [dsh-ops-0.2.2-rc.4.ops.0.1.0.tgz](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.4.omd.1.8.0/dsh-ops-0.2.2-rc.4.ops.0.1.0.tgz) | [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.4.omd.1.8.0/SHA256SUMS) |
 | 0.2.2-rc.3 | [dsh-ops-0.2.2-rc.3.ops.0.1.0.tgz](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.3.omd.1.8.0/dsh-ops-0.2.2-rc.3.ops.0.1.0.tgz) | [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.2.2-rc.3.omd.1.8.0/SHA256SUMS) |
 <!-- /history -->
