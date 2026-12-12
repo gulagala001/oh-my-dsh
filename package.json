@@ -1,6 +1,6 @@
 {
   "name": "oh-my-dsh",
-  "version": "0.2.2-rc.5.omd.1.10.0",
+  "version": "0.3.0-rc.1.omd.1.10.0",
   "private": true,
   "type": "module",
   "description": "DeepSeek Harness 增强插件，复用原生会话、工具和电脑操作，增加上下文优化、Dream 记忆、Ultra 协作、浏览器批注和代码理解。",
@@ -82,7 +82,7 @@
     "zod": "4.5.4"
   },
   "engines": {
-    "node": ">=24.9.0",
+    "node": "^24.22.3 || >=26.13.1",
     "dsh": "*"
   },
   "main": "src/index.mjs",
@@ -204,27 +204,25 @@
     "typescript": "6.0.3"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "*",
-    "@deepseek-ai/dsh-agent": "*",
-    "@deepseek-ai/dsh-attachment": "*",
-    "@deepseek-ai/dsh-compaction": "*",
-    "@deepseek-ai/dsh-llm": "*",
-    "@deepseek-ai/dsh-mcp-client": "*",
-    "@deepseek-ai/dsh-scope": "*",
-    "@deepseek-ai/dsh-session": "*",
-    "@deepseek-ai/dsh-session-persistence-jsonl": "*",
-    "@deepseek-ai/dsh-subagent": "*",
-    "@deepseek-ai/dsh-system-prompt": "*",
-    "@deepseek-ai/dsh-tool-executor-native": "*",
-    "@deepseek-ai/dsh-tool-executor-ptc": "*",
-    "@deepseek-ai/dsh-tools": "*",
-    "@deepseek-ai/dsh-util-values": "*",
-    "@deepseek-ai/schemastery": "*",
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-compaction": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-mcp-client": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-scope": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session-persistence-jsonl": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-subagent": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-util-values": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "3.20.0",
     "koffi": "3.1.1",
-    "@deepseek-ai/dsh-session-data": "*",
-    "@deepseek-ai/dsh-session-store": "*",
-    "@deepseek-ai/dsh-tool-registry-native": "*",
-    "@deepseek-ai/dsh-tool-registry-ptc": "*"
+    "@deepseek-ai/dsh-session-data": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-session-store": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-native": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tool-registry-ptc": "0.3.0-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-util-values": {
@@ -255,12 +253,6 @@
       "optional": true
     },
     "@deepseek-ai/dsh-subagent": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-tool-executor-native": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-tool-executor-ptc": {
       "optional": true
     },
     "@deepseek-ai/dsh-session-data": {
