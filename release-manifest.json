@@ -1973,7 +1973,7 @@
     {
       "version": "0.3.0-rc.1.omd.1.10.0",
       "severity": "normal",
-      "unpublished": true,
+      "unpublished": false,
       "title": "Oh My DSH 1.10.0",
       "notes": [
         "压缩检查频率支持按会话调整；适配 DSH 0.3.0 RC1。"
