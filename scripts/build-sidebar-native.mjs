@@ -62,7 +62,7 @@ for (const kind of ['workspace', 'session']) {
   source = replaceExactly(source, 'const menuOpen=useContextMenuTarget('+target+')',
     'const menuOpener=(0,react.useId)();const menuOpen=useContextMenuTarget('+target+',menuOpener)', kind+' opener');
   const button = 'renderFactorySlot(`contextMenu.button`,{target:{kind:`'+kind+'`';
-  source = replaceExactly(source, button, button.replace('{target:', '{opener:menuOpener,target:'), kind+' button');
+  source = replaceExactly(source, button, button.replace('{target:', '{size:"row",opener:menuOpener,target:'), kind+' button');
 }
 source = replaceExactly(source, 'displayTitle:label}}),draggable:', 'displayTitle:label}},void 0,menuOpener),draggable:', 'workspace trigger');
 source = replaceExactly(source, 'onOpen(node.id)}}),onPointerEnter:', 'onOpen(node.id)}},menuOpener),onPointerEnter:', 'session trigger');

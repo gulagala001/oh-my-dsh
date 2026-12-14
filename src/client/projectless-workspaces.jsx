@@ -93,11 +93,10 @@ export function applyProjectlessWorkspaces(ctx, { onError = error => console.err
       drafts.dispose(); style.remove();
     };
   });
-  // Install before the owned Conversation provider. Transform its registration
-  // once, retaining the original child-slot declarations and their authority.
-  // Shadow registrations cannot redeclare these children.
-  const components = new Map();
-  const decorate = (name, render) => components.set(name, render);
+  // Conversation may already be mounted when our service dependencies resolve.
+  // Keep its entry (including child slots) across initial load and replacement.
+  const decorate = (name, render) => ctx.effect(() =>
+    decorateSlotComponent(ctx.slots, name, () => true, entry => render(entry.component)));
   decorate('conversation.composer.bar', Original => function Composer(props) {
     useDrafts();
     const id = props.sessionId, cwd = useCwd(id), active = drafts.isManaged(id);
@@ -130,9 +129,9 @@ export function applyProjectlessWorkspaces(ctx, { onError = error => console.err
       // The native unbound seat applies its staged preset only after a Session
       // exists. Forward the actual selection to first creation so an invalid
       // deployment default cannot block a different, healthy preset.
-      if (id === undefined && initialPreset?.id) {
+      if (id === undefined && (initialPreset?.id || workspaceId === undefined)) {
         props.onClose();
-        void drafts.openInitialWorkspace(workspaceId, initialPreset.id).catch(error => {
+        void drafts.openInitialWorkspace(workspaceId, initialPreset?.id).catch(error => {
           if (!drafts.lifetime.signal.aborted) onError(error);
         });
         return;
@@ -145,26 +144,19 @@ export function applyProjectlessWorkspaces(ctx, { onError = error => console.err
       <Button size="sm" variant="ghost" ref={anchor} type="button" className="omd-projectless-trigger" aria-haspopup="menu" aria-expanded={open}
         onClick={() => setOpen(value => !value)} title="未选择工作区；使用此聊天的独立文件夹">
         <Icon name="folder" size={16}/>
-        选择工作区
+        选择工作区<Icon name="down" size={12}/>
       </Button>
       <Original {...props} open={open} anchorRef={anchor} selectedId={undefined} onPick={pick} onClose={() => setOpen(false)}/>
     </>;
     return <>
+      {!props.selectedId ? <Button size="sm" variant="ghost" type="button"
+        onClick={() => pick(undefined)}>独立聊天</Button> :
       <Button size="sm" variant="ghost" type="button" className="omd-workspace-clear" aria-label="取消工作区" title="不在工作区中工作"
-        disabled={!id || !props.selectedId} onClick={() => pickWorkspace(props.onPick, undefined)}>
+        onClick={() => pick(undefined)}>
         <Icon name="close" size={14}/>
-      </Button>
+      </Button>}
       <Original {...props} onPick={pick}/>
     </>;
-  });
-  ctx.effect(() => {
-    const registry = ctx.slots, original = registry.register;
-    function register(options, component) {
-      const render = components.get(options.name);
-      return original.call(this, options, render ? render(component) : component);
-    }
-    registry.register = register;
-    return () => { if (registry.register === register) registry.register = original; };
   });
   return drafts;
 }

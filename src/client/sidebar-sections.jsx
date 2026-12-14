@@ -63,7 +63,7 @@ function Sections({ element, state, props, t, pin }) {
     </button>;
     const searchControl = searchOwner === key ? search : <button type="button" className={native.styles.iconButton} aria-label={props.t('search.sessions.aria')} title={props.t('search')} onClick={() => openSearch(key)}><IconSearchOutlineRegular size={14}/></button>;
     const add = key === 'workspaces' ? addWorkspace : key === 'recent'
-      ? <button className={native.styles.iconButton} type="button" disabled={!canCreate} aria-label={props.t('session.new')} title={props.t('session.new')} onClick={() => state.startSession(undefined, {clearPreviousDraft:true})}><IconNewChatOutlineRegular size={16}/></button>
+      ? <button className={native.styles.iconButton} type="button" disabled={!canCreate} aria-label={props.t('session.new')} title={props.t('session.new')} onClick={() => state.startSession()}><IconNewChatOutlineRegular size={16}/></button>
       : canPin ? <PinCurrent sessionId={current.id} useSessionAccess={props.useSessionAccess} label={t('pinCurrent')} onPin={() => { setError(''); void pin(current.id).catch(reason => setError(reason.message || String(reason))); }}/>
         : <button className={native.styles.iconButton} type="button" disabled aria-label={t('pinCurrent')} title={t('pinCurrent')}><IconPinOutlineRegular size={16}/></button>;
     const toolbar = React.cloneElement(header, { className:cx(native.styles.sectionHeader,'omd-sidebar-section-header'), 'data-search-open':isSearch || undefined },

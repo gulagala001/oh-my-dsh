@@ -1,6 +1,6 @@
 .omd-workspace-clear { flex: none; margin-left: -4px; opacity: 0; pointer-events: none; transition: opacity .12s; }
 .omd-projectless-trigger { min-width: 0; }
-button[aria-haspopup="menu"]:hover ~ [data-slot="conversation.hero.workspace"] .omd-workspace-clear:not(:disabled), button[aria-haspopup="menu"]:focus-visible ~ [data-slot="conversation.hero.workspace"] .omd-workspace-clear:not(:disabled), .omd-workspace-clear:hover, .omd-workspace-clear:focus-visible { opacity:1;pointer-events:auto; }
+:hover > [data-slot="conversation.hero.workspace"] .omd-workspace-clear:not(:disabled), button[aria-haspopup="menu"]:focus-visible ~ [data-slot="conversation.hero.workspace"] .omd-workspace-clear:not(:disabled), .omd-workspace-clear:hover, .omd-workspace-clear:focus-visible { opacity:1;pointer-events:auto; }
 :has(>[data-slot="conversation.hero.workspace"]>.omd-projectless-picker)>button[aria-haspopup="menu"] { display:none; }
 .omd-projectless-picker { display:none; }
 @media (hover:none) { .omd-workspace-clear:not(:disabled) { opacity:1;pointer-events:auto; } }
