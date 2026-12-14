@@ -1971,6 +1971,16 @@
   "versionPolicy": "dsh-aligned",
   "nativeReleases": [
     {
+      "version": "0.3.0-rc.1.omd.1.10.3",
+      "severity": "normal",
+      "unpublished": false,
+      "title": "Oh My DSH 1.10.3",
+      "notes": [
+        "修复纯图片消息导致的压缩引用错误和跨批次重试提示，恢复导入皮肤部件与降低效果时的静态壁纸。"
+      ],
+      "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.3"
+    },
+    {
       "version": "0.3.0-rc.1.omd.1.10.2",
       "severity": "normal",
       "unpublished": false,
@@ -1999,16 +2009,6 @@
         "压缩检查频率支持按会话调整；适配 DSH 0.3.0 RC1。"
       ],
       "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.0"
-    },
-    {
-      "version": "0.3.0-rc.1.omd.1.10.3",
-      "severity": "normal",
-      "unpublished": true,
-      "title": "Oh My DSH 1.10.3",
-      "notes": [
-        "修复纯图片消息导致的压缩引用错误和跨批次重试提示，恢复导入皮肤部件与降低效果时的静态壁纸。"
-      ],
-      "releaseNotes": "https://github.com/gulagala001/oh-my-dsh/releases/tag/v0.3.0-rc.1.omd.1.10.3"
     }
   ]
 }
