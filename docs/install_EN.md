@@ -2,9 +2,9 @@
 
 [中文](install.md) · [Home](../README_EN.md) · [Upgrade](upgrade_EN.md) · [Getting started](getting-started_EN.md)
 
-> **[DSH 0.3.0 RC1 · 1.10.2](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · For earlier DSH versions, use a [matching release](https://github.com/gulagala001/oh-my-dsh/releases).
+> **[DSH 0.3.0 RC1 · 1.10.3](https://github.com/gulagala001/oh-my-dsh/releases/latest)** · For earlier DSH versions, use a [matching release](https://github.com/gulagala001/oh-my-dsh/releases).
 
-**Requires:** DSH and Node.js **24.22.3 (24.x) / ≥26.13.1**. OMD 1.10.2 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2. OpenCU is built into OMD, so do not install it separately. If you do not have DSH yet, install [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) first.
+**Requires:** DSH and Node.js **24.22.3 (24.x) / ≥26.13.1**. OMD 1.10.3 targets DSH 0.3.0 RC1. Use an earlier release for DSH 0.2.2. OpenCU is built into OMD, so do not install it separately. If you do not have DSH yet, install [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) first.
 
 Pick one of the two methods below. If you already use OMD, back up your data first as described in [upgrade](upgrade_EN.md).
 
@@ -17,14 +17,14 @@ Pick one of the two methods below. If you already use OMD, back up your data fir
 3. Click **Plugins** on the left, then **Add plugin** at the top right, and paste:
 
    ```text
-   https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.2/oh-my-dsh-0.3.0-rc.1.omd.1.10.2.tgz
+   https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.3/oh-my-dsh-0.3.0-rc.1.omd.1.10.3.tgz
    ```
 
 4. Click **Install** and check that Oh My DSH is enabled.
 5. Fully quit and reopen the desktop app; for the web version, restart the original web service. Reloading the page is not enough.
 6. Create a session and pick the **Oh My DSH** preset.
 
-The first part of the package name identifies the DSH SDK used to build it; the number after `omd.` is the OMD version. Use the fixed package above rather than the repository's main branch, and do not download Source code or host-adapters.zip. Checksums: [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.2/SHA256SUMS).
+The first part of the package name identifies the DSH SDK used to build it; the number after `omd.` is the OMD version. Use the fixed package above rather than the repository's main branch, and do not download Source code or host-adapters.zip. Checksums: [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.3/SHA256SUMS).
 
 If installing fails, check the DSH version first. If you see a message about unapproved build scripts, see [build script approval](upgrade_EN.md#build-approval).
 
@@ -70,7 +70,7 @@ Existing web version: stop the service and install with its matching command lin
 
 ```sh
 dsh --version
-dsh plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.2/oh-my-dsh-0.3.0-rc.1.omd.1.10.2.tgz
+dsh plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.3/oh-my-dsh-0.3.0-rc.1.omd.1.10.3.tgz
 ```
 
 Then start it the way you did before; the data directory and port stay the same.
@@ -78,7 +78,7 @@ Then start it the way you did before; the data directory and port stay the same.
 First time using the web version (on Windows, use PowerShell 7):
 
 ```sh
-npx --yes @deepseek-ai/dsh@0.3.0-rc.1 plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.2/oh-my-dsh-0.3.0-rc.1.omd.1.10.2.tgz
+npx --yes @deepseek-ai/dsh@0.3.0-rc.1 plugin --profile web add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.3/oh-my-dsh-0.3.0-rc.1.omd.1.10.3.tgz
 npx --yes @deepseek-ai/dsh@0.3.0-rc.1 --profile web
 ```
 
@@ -88,7 +88,7 @@ Command line for the macOS desktop app in its default location:
 
 ```sh
 "/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" --version
-"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.2/oh-my-dsh-0.3.0-rc.1.omd.1.10.2.tgz
+"/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" plugin --profile desktop add https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.3/oh-my-dsh-0.3.0-rc.1.omd.1.10.3.tgz
 ```
 
 On the Windows desktop app, installing from the Plugins page is simpler.
