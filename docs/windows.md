@@ -40,7 +40,7 @@ pnpm start
 ## 日常使用
 
 - OMD 控制台在右侧栏，不需要先连接电脑操作。文件、终端、浏览器和第三方入口都还在。
-- OMD-PTC 模式下，业务工具走 `run_code`，后台任务工具可以直接调用，见[运行状态](runtime-state-background.md#omd-ptc)。Shell 用 `pwsh`，相对路径跟随当前执行目录。
+- OMD-PTC 模式下，业务工具走 `run_code`，宿主支持且开启后台优化时也可直接调用后台任务工具，见[运行状态](runtime-state-background.md#omd-ptc)。Shell 用 `pwsh`，相对路径跟随当前执行目录。
 - 自动建的聊天文件夹不是共享项目，记忆互相隔离。见 [Dream](dream-memory.md)。
 - 监控里带 `≥` 的是已知最低值，服务商没报的显示为未知。见[监控](monitoring.md)。
 - 外观用系统字体回退，可以按系统偏好减少动态效果和开启高对比度。

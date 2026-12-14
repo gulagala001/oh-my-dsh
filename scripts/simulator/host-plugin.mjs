@@ -46,6 +46,9 @@ export function apply(ctx, config) {
         } else if (req.method !== 'GET') { sendJson(res, 405, { error: 'Use GET or POST' }); return; }
         sendJson(res, 200, clock.snapshot()); return;
       }
+      if (url.pathname === '/__simulation/job-capabilities' && req.method === 'GET') {
+        sendJson(res, 200, { ownerOptions: typeof ctx.get('jobs')?.setOwnerOptions === 'function' }); return;
+      }
       if (url.pathname === '/__simulation/snapshot' && req.method === 'GET') {
         const id = url.searchParams.get('session');
         const found = id && await ctx.get('sessionController')?.resolveAgent(id);

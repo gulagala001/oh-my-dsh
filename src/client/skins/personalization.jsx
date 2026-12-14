@@ -33,11 +33,10 @@ export function Personalization({ runtime, state, act }) {
       <p className="omd-appearance-help omd-background-name">{bg.name}</p>
       <label className="omd-appearance-row"><span>背景显示区域</span><Select aria-label="背景显示区域" value={bg.scope} onChange={e => act(() => runtime.background.update({ scope: e.target.value }))}><option value="all">整个界面</option><option value="conversation">仅会话区</option><option value="sidebar">仅左侧栏</option></Select></label>
       <label className="omd-appearance-row"><span>图片显示</span><Select aria-label="图片显示" value={bg.fit} onChange={e => act(() => runtime.background.update({ fit: e.target.value }))}><option value="cover">填满背景</option><option value="contain">完整显示</option></Select></label>
-      {range('blur', '背景模糊', 0, 30, 'px')}
+      {range('blur', '背景模糊', 0, 30, 'px', state.reduceEffects ? '降低透明与动态效果已开启，关闭后恢复设定的模糊度。' : undefined)}
       {range('shade', '背景明暗', -80, 80, '%', '负值压暗，正值提亮')}
       {range('opacity', '面板不透明度', 20, 100, '%', '越低壁纸越明显；100% 时面板遮住壁纸，文字不受影响')}
       <Button size="sm" variant="outline" type="button" className="tx-button" onClick={() => act(() => runtime.background.clear())}>恢复默认背景</Button>
-      {state.reduceEffects && <p className="omd-appearance-help">已开启“降低透明与动态效果”，背景暂不显示，图片与设置仍保留。</p>}
     </>}
     <p className="omd-appearance-help">图片仅保存在当前浏览器，不上传、不发送给模型；切换主题不会清除配色或背景。</p>
     {bg.error && <p role="alert">{bg.error}</p>}

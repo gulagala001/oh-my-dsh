@@ -147,7 +147,9 @@ export class AdaptiveCompaction {
       if (!payload) return { reason };
       candidates.unshift({ id: 'new-window', type: 'original', ...payload, target_characters: cfg.summaryTargetChars });
     }
-    const task = `${ADAPTIVE_TASK}\n\n${JSON.stringify({ pressure_ratio: pressure, last_rejection: s.review.lastRejection || null, candidates })}`;
+    const feedback = s.adaptive?.rejectionDetails;
+    const task = `${ADAPTIVE_TASK}\n\n${JSON.stringify({ pressure_ratio: pressure, last_rejection: s.review.lastRejection || null,
+      ...(raw && feedback ? { previous_rejection_details: feedback } : {}), candidates })}`;
     const request = { ...snapshot.request, purpose: 'compaction', messages: [...snapshot.request.messages, p.adapter.message(task, 'adaptive-task')] };
     if (!snapshot.fallback) assertCachedRequestPrefix(snapshot.request, request);
     if (this.snapshots.measurement(request,snapshot).tokens > (p.adapter.inputLimit?.(session,request,cfg.prepareInputTokens) ?? cfg.prepareInputTokens)) return { reason: cachedBudgetReason };

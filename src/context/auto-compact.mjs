@@ -149,6 +149,8 @@ export class AutoCompaction {
         record.summaryFormatVersion = 2; record.summaryPromptVersion = SUMMARY_PROMPT_VERSION;
         if (s.transaction || !liveSpan(session, record)) throw Error('Auto Compact 生成期间原区间已变化，原文保留');
         for (const parent of s.records) if (record.parents.includes(parent.id)) parent.mergedInto = record.id;
+        // The accepted window has consumed its retry feedback and cache fallback.
+        delete s.failures.autoCompact;
         s.records.push(record); s.review.newRecords++; s.review.needed = true; p.store.save(s);
         p.hub.action(session, 'preparedSegments', 1);
         p.hub.event?.(session, { kind: 'prepare', status: 'success', title: 'Auto Compact 产出摘要',

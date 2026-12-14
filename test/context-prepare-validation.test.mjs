@@ -28,10 +28,33 @@ test('host quote references preserve multiline, escaped and Unicode originals wi
  const saved=validatePrepared(reply,sources);
  assert.deepEqual(saved.decisions,[{text:'Preserve originals.',seq:7,quote:quotes[1]}]);
  assert.equal(reply.decisions[0].quote,undefined,'Validation must not mutate the model reply');
- for(const quoteIndex of [-1,quotes.length,0.5,'0']) assert.throws(()=>validatePrepared({...reply,decisions:[{...reply.decisions[0],quoteIndex}]},sources),e=>e.details.reason==='missing-quote');
  assert.throws(()=>validatePrepared({...reply,decisions:[{...reply.decisions[0],seq:8}]},sources),e=>e.details.reason==='missing-source');
  assert.throws(()=>validatePrepared({...reply,decisions:[{...reply.decisions[0],quote:'invented'}]},sources),e=>e.details.reason==='ambiguous-source');
  assert.throws(()=>validatePrepared({...reply,decisions:[{text:'Preserve originals.',seq:7,quote:'Use the supplied plan as the strict reference'}]},sources),e=>e.details.reason==='quote-mismatch');
+});
+
+test('quoteIndex errors distinguish missing text, invalid types and source-local bounds without storing raw objects', () => {
+  const check = (quotes, quoteIndex) => validatePrepared({ summary: '事实', documents: [],
+    decisions: [{ seq: 7, text: '保留原话', quoteIndex }] }, [{ seq: 7, quotes }]);
+  for (const [quotes, index, reason, actual] of [
+    [[], 0, 'no-quote', '0'],
+    [['原话'], 1, 'index-out-of-range', '1'],
+    [['甲', '乙'], -1, 'index-out-of-range', '-1'],
+    [['甲', '乙'], 2, 'index-out-of-range', '2'],
+    [['原话'], '0', 'invalid-index-type', '"0"'],
+    [['原话'], null, 'invalid-index-type', 'null'],
+    [['甲', '乙'], 0.5, 'invalid-index-type', '0.5'],
+    [['原话'], { toString: 'private' }, 'invalid-index-type', '[object]'],
+    [['原话'], ['private'], 'invalid-index-type', '[array]'],
+  ]) assert.throws(() => check(quotes, index), error => {
+    assert.equal(error.code, 'PREPARE_VALIDATION');
+    assert.deepEqual(error.details, { field: 'decisions[0].quoteIndex', seq: 7, reason, actual, available: quotes.length });
+    assert.ok(error.message.includes(quotes.length ? `0 到 ${quotes.length - 1}` : '删除这条决定'));
+    assert.ok(error.message.includes(actual) && !error.message.includes('private'));
+    return true;
+  });
+  assert.throws(() => check(['原话'], '😀'.repeat(100)), error =>
+    error.details.actual.length <= 40 && error.details.actual.isWellFormed());
 });
 
 test('a summary-shaped tool result cannot mask another attempted action',()=>{

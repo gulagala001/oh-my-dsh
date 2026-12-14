@@ -19,6 +19,19 @@ const adaptiveInput = payload => {
   const tail = contentText(payload.messages.at(-1).content);
   return JSON.parse(tail.slice(tail.lastIndexOf('\n\n') + 2));
 };
+function decisionFrom(input, text) {
+  for (const { seq, quotes } of input.decision_sources) {
+    const quoteIndex = quotes.findIndex(quote => quote.includes(text));
+    if (quoteIndex >= 0) return { seq, quoteIndex, text };
+  }
+  assert.fail('missing user decision excerpt: ' + text);
+}
+
+function hasToolResult(payload, input, value) {
+  return input.segment.some(entry => entry.type === 'tool/result' && input.summary_scope.event_seqs.includes(entry.seq)
+    && (entry.text ?? contentText(payload.messages[entry.message_index]?.content)).includes(value));
+}
+
 function assertAdaptivePrefix(main, background) {
   assert.ok(main, 'background check requires a completed native main request');
   assert.equal(background.messages.length, main.messages.length + 1, 'only one independent task may be appended');
@@ -75,12 +88,11 @@ function fullLifecycle({ trace }) {
   const model = new ScriptedModel({ trace, lanes: [
     { id: 'main', match: mainMatch, steps: main },
     { id: 'prepare', match: payload => containsTool('prepare_segment')(payload) || cachedPrepareMatch(payload), steps: [step('prepare-public', payload => {
-      const input = jsonInput(payload), decision = input.decision_sources?.find(item => item.text.includes('保留中文'));
-      assert.ok(decision, 'preprocessing input lost the original user decision');
+      const input = jsonInput(payload);
       assert.ok(input.user_messages?.some(item => item.text === prompt), 'preprocessing input lost the verbatim user message');
-      assert.ok(input.segment?.some(item => item.type === 'tool/result' && (item.text ?? contentText(payload.messages[item.message_index]?.content)).includes('SOURCE_ORIGINAL_9007199254740993')), 'preprocessing input lost the actual tool material');
+      assert.ok(hasToolResult(payload, input, 'SOURCE_ORIGINAL_9007199254740993'), 'preprocessing input lost the actual tool material');
       const result = { summary: '已写入、读取和验证 source.txt。', documents: [{ title: '模拟原始资料', text: source }],
-        decisions: [{ seq: decision.seq, text: '保留中文、😀、数字9007199254740993和原话。', quote: '保留中文、😀、数字9007199254740993和原话' }] };
+        decisions: [decisionFrom(input, '保留中文、😀、数字9007199254740993和原话。')] };
       return cachedPrepareMatch(payload) ? textReply(JSON.stringify(result)) : toolReply('prepare_segment', result, 'full-prepare');
     }), step('prepare-projectless', payload => {
       assertNoLeak(payload, 'SOURCE_ORIGINAL');
@@ -206,11 +218,10 @@ function contextEnhancement({ trace }) {
     const input = adaptiveInput(payload);
     const candidate = input.candidates.find(candidate => candidate.id === 'new-window');
     assert.ok(candidate, 'adaptive check must expose an original window');
-    const decision = candidate.decision_sources.find(item => contentText(payload.messages[item.index]?.content).includes(quote));
-    assert.ok(decision, 'decision seq must be mapped from the real candidate and original request message');
-    assert.ok(candidate.messages.some(item => JSON.stringify(payload.messages[item.index]).includes(longId)), 'candidate must include the actual original tool material');
+    const decision = decisionFrom(candidate, quote);
+    assert.ok(hasToolResult(payload, candidate, longId), 'candidate must include the actual original tool material');
     return { action: 'compress', reason: '工具资料足以整理。', choices: [{ id: candidate.id, action: 'brief' }],
-      prepared: { summary: text, documents: [], decisions: [{ seq: decision.seq, quote: invalidQuote ? '并非用户说过的决定' : quote, text: quote }] } };
+      prepared: { summary: text, documents: [], decisions: [invalidQuote ? { seq: decision.seq, quote: '并非用户说过的决定', text: quote } : decision] } };
   };
   const remember = payload => { latestMain = structuredClone(payload); };
   const assertPrefix = payload => {
@@ -254,7 +265,11 @@ function contextEnhancement({ trace }) {
         await blocked.wait(signal); yield textReply(JSON.stringify({ action: 'skip', reason: '后台完成，仍保留原文。' })).chunks[0];
       })() }), assertPrefix),
       step('reject-main-tool', () => toolReply('write', { file_path: 'adaptive-background-side-effect.txt', content: 'MUST_NOT_EXECUTE' }, 'adaptive-background-write'), assertPrefix),
-      step('reject-ungrounded-decision', payload => textReply(JSON.stringify(prepared(payload, summary, true))), assertPrefix),
+      step('reject-ungrounded-decision', payload => textReply(JSON.stringify(prepared(payload, summary, true))), payload => {
+        assert.equal(adaptiveInput(payload).previous_rejection_details.reason, 'tool-call');
+        assert.deepEqual(toolNames(payload), []);
+        assert.equal(payload.messages.length, 1);
+      }),
       step('mode-switch-late-compress', payload => {
         const reply = JSON.stringify(prepared(payload, 'ADAPTIVE_LATE_RESULT_MUST_NOT_PUBLISH'));
         return { chunks: (async function* () {
@@ -323,7 +338,7 @@ function contextEnhancement({ trace }) {
     await prepare(); const staged = await waitContext(view => view.pending?.source === 'adaptive', 'adaptive pending compression');
     await checks.check('成功结果仅准备摘要并等待安全边界', () => {
       assert.equal(staged.records.length, 1); assert.equal(staged.records[0].mode, 'raw'); assert.equal(staged.lastReplacement, null);
-      assert.equal(staged.adaptive.lastDecision, 'compress'); assert.equal(prefixChecks, 6);
+      assert.equal(staged.adaptive.lastDecision, 'compress'); assert.equal(prefixChecks, 5);
     });
     privateId = await host.createSession(); await host.api('/scope?session=' + privateId, { scope: 'session' });
     await host.prompt(privateId, 'PRIVATE_SIM_CONTEXT_ONLY 独立会话保存一条查询材料。'); await host.idle(privateId);
@@ -371,12 +386,10 @@ function contextAdaptiveAuto({ trace }) {
     { id: 'adaptive', match: adaptiveMatch, steps: [step('automatically-compress', payload => {
       const candidate = adaptiveInput(payload).candidates.find(candidate => candidate.id === 'new-window');
       assert.ok(candidate, 'automatic check must offer an actual original window');
-      assert.ok(candidate.messages.some(item => payload.messages[item.index]?.role === 'tool' && contentText(payload.messages[item.index].content).includes(sourceId)), 'automatic candidate must cover the actual read result');
-      const decision = candidate.decision_sources.find(item => contentText(payload.messages[item.index]?.content).includes(quote));
-      assert.ok(decision, 'automatic decision source must map to the original user message');
+      assert.ok(hasToolResult(payload, candidate, sourceId), 'automatic candidate must cover the actual read result');
       backgroundCalls++;
       const reply = textReply(JSON.stringify({ action: 'compress', reason: '工具往返已完整，可以整理。', choices: [{ id: candidate.id, action: 'brief' }],
-        prepared: { summary, documents: [], decisions: [{ seq: decision.seq, quote, text: quote }] } }));
+        prepared: { summary, documents: [], decisions: [decisionFrom(candidate, quote)] } }));
       // A declared fixture value only checks the actual provider→host→OMD path.
       // It does not establish cache behavior at any external model provider.
       reply.chunks[0].usage = { ...usage, prompt_tokens_details: { cached_tokens: 123 } };
@@ -386,7 +399,9 @@ function contextAdaptiveAuto({ trace }) {
       assertAdaptivePrefix(latestMain, payload); prefixChecks++;
     })] }, auxiliary(),
   ] });
-  return { model, omd: { digestEvery: 6, digestWindow: 6, keepTailEvents: 1, prepareContinueTokens: 1, coordinatorMinGapMs: 0,
+  // Small sessions run below the target band. Four base events become six
+  // after adaptive pacing, immediately after the complete read round-trip.
+  return { model, omd: { frequencyTargetK: 200, digestEvery: 4, digestWindow: 6, keepTailEvents: 1, prepareContinueTokens: 1, coordinatorMinGapMs: 0,
     traceEnabled: false, automaticReplace: false, backgroundMaxRetries: 0 }, async run({ host, checks, provider }) {
     const id = await host.createSession(), contextPath = '/context?session=' + id;
     await host.api('/context/mode?session=' + id, { mode: 'adaptive' });

@@ -47,7 +47,7 @@ export function createBackgroundRuntime(css, changed, { recovery = false, enable
     const target = state.scope === 'all' ? document.body : regions[state.scope];
     const parent = target || document.body;
     if (layer.parentElement !== parent) parent.prepend(layer);
-    layer.hidden = !objectUrl || recovery || reduced || !target;
+    layer.hidden = !objectUrl || recovery || !target;
     if (layer.hidden) document.documentElement.removeAttribute('data-omd-background');
     else document.documentElement.setAttribute('data-omd-background', state.scope);
   };
@@ -55,7 +55,7 @@ export function createBackgroundRuntime(css, changed, { recovery = false, enable
   const render = () => {
     if (disposed || !enabled) return;
     mount();
-    layer.style.setProperty('--omd-wallpaper-blur', `${state.blur}px`);
+    layer.style.setProperty('--omd-wallpaper-blur', `${reduced ? 0 : state.blur}px`);
     layer.style.setProperty('--omd-wallpaper-shade', state.shade < 0 ? `rgb(0 0 0 / ${-state.shade / 100})` : `rgb(255 255 255 / ${state.shade / 100})`);
     image.style.objectFit = state.fit;
     document.documentElement.style.setProperty('--omd-panel-opacity', `${state.opacity}%`);

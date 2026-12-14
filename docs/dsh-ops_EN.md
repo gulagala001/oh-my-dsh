@@ -41,7 +41,7 @@ Older DSH versions: [0.2.1-rc.5](https://github.com/gulagala001/oh-my-dsh/releas
 Once installed, just ask for file or command work, such as "find where this project reads its config", "read the body of this DOCX" or "run the build and report errors". Tools follow the session's working directory, permissions and sandbox, and approvals work as usual.
 
 - **Normal mode**: starts with `ops_read_files`, `ops_discover_tools` and `ops_bash`; other tools load when needed.
-- **PTC mode**: called through the SDK inside `run_code`. `job_output`, `job_list`, `job_kill` and `runtime_status` stay directly callable.
+- **PTC mode**: called through the SDK inside `run_code`. `job_output`, `job_list`, `job_kill` and `runtime_status` can also be called directly when the host supports direct controls and background optimization is on.
 - **Native tools**: DSH's own `read` / `glob` / `grep` are not replaced by default.
 - **Panels**: `dsh-ops/panel` and `dsh-ops/tui` are off by default; turn them on in the plugin settings if you want them.
 

@@ -82,6 +82,46 @@ test('cached preparation preserves the real main request, original cadence and c
   assert.equal(f.hub.route(f.agent, 'coordinate').provider, 'background');
 });
 
+for (const mode of ['cached', 'bounded', 'adaptive', 'autoCompact']) test(`${mode} keeps image originals and retries with the rejected quote index`, async t => {
+  const adaptive = mode === 'adaptive', auto = mode === 'autoCompact', bounded = mode === 'bounded';
+  const f = await fixture(t, { memoryCacheEnabled: !bounded, contextEnabled: !auto, autoCompactEnabled: auto,
+    coordinatorMinGapMs: 0, backgroundMaxRetries: auto || adaptive ? 2 : 0 });
+  if (adaptive) { f.state.compressionMode = 'adaptive'; f.state.eventsSincePrepare = 0; }
+  if (auto) f.hub.ctx.tokenMeter = { measure: () => ({ totalTokens: f.session.surface.nodes.includes(f.work[0].seq) ? 550000 : 50000, nodes: [] }) };
+  const image = { type: 'image', attachment: { attachmentId: 'pic', width: 10, height: 10, bytes: 100, mediaType: 'image/png' } };
+  const append = (id, content) => f.session.append('user/message', { id, role: 'user', source: { kind: 'user' }, content }, { surfaceOp: 'append' });
+  const photo = append('photo', [image]);
+  append('blank', [{ type: 'text', text: ' \n ' }]);
+  const mixed = append('mixed', [image, { type: 'text', text: '保留图片。' }]);
+  exchange(f.session);
+  const main = f.take();
+  f.reply(async () => {
+    const prepared = { summary: '已读取文件。', documents: [], decisions: [{ seq: mixed.seq, text: '保留图片', quoteIndex: f.calls.length === 1 ? '0' : 0 }] };
+    if (bounded) return [{ type: 'tool-call', name: 'prepare_segment', arguments: prepared }];
+    return [{ type: 'text', text: JSON.stringify(adaptive ? { action: 'compress', choices: [{ id: 'new-window', action: 'brief' }], prepared } : prepared) }];
+  });
+  const run = () => auto ? f.pipeline.autoCompact.check(f.agent) : f.pipeline.prepare(f.agent, true);
+  await run();
+  assert.equal(f.state.records.length, 0);
+  const rejection = adaptive ? f.state.adaptive.rejectionDetails : f.state.failures[auto ? 'autoCompact' : 'prepare'].details;
+  assert.equal(rejection.reason, 'invalid-index-type');
+  if (!auto && !adaptive) assert.match(f.state.notices.at(-1).text, /quoteIndex.*"0".*自动重试/);
+  await run();
+  const request = f.calls[1], tail = request.messages.at(-1).content[0].text;
+  if (!bounded) assert.deepEqual(request.messages.slice(0, -1), main.messages);
+  assert.match(bounded ? request.system : tail, /quotes.length - 1/);
+  const input = JSON.parse(bounded ? tail : tail.slice(tail.lastIndexOf('\n\n') + 2));
+  assert.deepEqual(input.previous_rejection_details, rejection);
+  const window = adaptive ? input.candidates[0] : input;
+  assert.deepEqual(window.decision_sources.map(row => row.seq), [1, mixed.seq]);
+  assert.ok(window.user_messages.some(row => row.seq === photo.seq));
+  const record = f.state.records[0];
+  assert.equal(record.decisions[0].quote, '保留图片。');
+  assert.deepEqual(record.userOriginals.find(row => row.seq === photo.seq).content, [image]);
+  assert.ok(record.assets.some(asset => asset.sources.some(source => source.seq === photo.seq)));
+  assert.equal(adaptive ? f.state.adaptive.rejectionDetails : f.state.failures[auto ? 'autoCompact' : 'prepare'], undefined);
+});
+
 test('disabled cache keeps the independent preparation request and tool response', async t => {
   const f = await fixture(t, { memoryCacheEnabled: false });
   f.take();

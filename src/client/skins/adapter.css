@@ -26,7 +26,8 @@ html.omd[data-omd-skin] :where(.cx-card,.tx-card,[role=dialog],dialog,[role=menu
 html.omd[data-omd-skin] :where(pre,code) { font-family: var(--omd-font-mono); }
 html.omd[data-omd-skin] :where(button,input,select,textarea):focus-visible { outline-color: var(--omd-focus); }
 html.omd[data-omd-skin] :where(.tx-button.tx-primary,.cx-btn.primary,.uV2eYG_primary) { background: var(--omd-button-bg, var(--omd-accent)); color: var(--omd-button-fg, var(--omd-on-accent)); }
-html.omd[data-omd-skin][data-omd-reduce-effects] :is([data-composer-card],.hHd-Xa_root,.wSkVaW_header:not(:where(.wSkVaW_headerBlank)),.tx-workbench,.cx-integrated,.VOzbGW_panel,[role=dialog],dialog,[role=menu]) { background: var(--omd-surface-solid) !important; }
+html.omd[data-omd-skin][data-omd-reduce-effects]:not([data-omd-background="all"],[data-omd-background="sidebar"]) .hHd-Xa_root,
+html.omd[data-omd-skin][data-omd-reduce-effects] :is([data-composer-card],.wSkVaW_header:not(:where(.wSkVaW_headerBlank)),.tx-workbench,.cx-integrated,.VOzbGW_panel,[role=dialog],dialog,[role=menu]) { background: var(--omd-surface-solid) !important; }
 html.omd[data-omd-skin][data-omd-reduce-effects] *, html.omd[data-omd-skin][data-omd-reduce-effects] *::before, html.omd[data-omd-skin][data-omd-reduce-effects] *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; animation: none !important; transition: none !important; }
 /* Geometry must transfer atomically when a new owner changes the toolbar gap. */
 html.omd[data-omd-skin] :where(button,input,select,textarea) {

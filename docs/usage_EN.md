@@ -59,7 +59,7 @@ With [Subscription Login](https://github.com/V1ki/dsh-plugin-subscriptions) inst
 
 ## Tools
 
-OMD keeps DSH's tools, permissions and cancellation. In OMD-PTC mode the AI calls several tools from one program through `run_code`, while background-job tools (`job_output`, `job_list`, `job_kill`, `runtime_status`) stay directly callable.
+OMD keeps DSH's tools, permissions and cancellation. In OMD-PTC mode the AI calls several tools from one program through `run_code`, while background-job tools (`job_output`, `job_list`, `job_kill`, `runtime_status`) are also available directly when the host supports direct controls and background optimization is on.
 
 `run_code` defaults to 120 seconds, with a 600-second maximum per call. Timeouts and cancellation return errors. New calls wait for the previous call's cleanup.
 

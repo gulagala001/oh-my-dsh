@@ -9,12 +9,12 @@ const modules = {
   'P3OORG': ['sidebar-right/SidebarRight', 'panel'],
   'Q51KRG': ['chat/TurnUsagePanel', 'root'],
   'R_Yw7q': ['attachment/MessageImage', 'frame'],
-  'Sixlwa': ['chat/MessageItem', 'attachmentRow'],
+  'Sixlwa': ['chat/MessageItem', 'attachmentRow', 'bubble'],
   'T1PP_q': ['conversation/EnterBehaviorRow', 'row'],
   'TS9iAW': ['chat/TurnTailNodeView', 'root'],
-  'VOzbGW': ['settings-general/SettingsRoot', 'panel'],
+  'VOzbGW': ['settings-general/SettingsRoot', 'panel', 'navCell', 'options'],
   'XrJvXW': ['chat/ContextInjectionRow', 'root'],
-  'YDXeBa': ['workspace/Rows', 'projectRow'],
+  'YDXeBa': ['workspace/Rows', 'projectRow', 'sessionRow'],
   '_2XZxNq': ['chat/PreferenceRow', 'row'],
   '_54WpYG': ['attachment/ComposerAttachments', 'failureGlyph'],
   '_7KE1Ra': ['model-selection/ModelSelect', 'root'],
@@ -23,22 +23,22 @@ const modules = {
   'bVCLcG': ['theme/FontSizeRow', 'row'],
   'bhn1Oq': ['workspace/WorkspaceBrowser', 'root'],
   'gSkjMW': ['attachment/FileCard', 'card'],
-  'hHd-Xa': ['sidebar/SidebarRoot', 'root'],
+  'hHd-Xa': ['sidebar/SidebarRoot', 'root', 'newSession'],
   'hWmORq': ['chat/AssistantMarkdown', 'root'],
   'iWlSmW': ['permission-presets/PermissionSelect', 'trigger'],
   'jLrgrW': ['settings-models/OnboardingModal', 'body'],
   'l_V-RG': ['chat/TurnProcessNodeView', 'root'],
   'lcKema': ['chat/ReasoningRow', 'root'],
   'mna1RW': ['approval/ApprovalPanel', 'root'],
-  'o3BgMG': ['tool/ToolRow', 'root'],
+  'o3BgMG': ['tool/ToolRow', 'root', 'row'],
   'oY77xG': ['permission-presets/PermissionRow', 'row'],
   'pI_x6G': ['layout/AppFrame', 'frame'],
   'pXSMma': ['conversation/HeroShell', 'root'],
   'pbvGtq': ['settings-plugins/PluginsSettingsSection', 'panel'],
   'qSYn7G': ['settings-plugin-inventory/PluginInventorySettingsTab', 'card'],
   'rtSEdW': ['agent-preset/AgentPresetSection', 'card'],
-  'uV2eYG': ['conversation/InputBar', 'root'],
-  'wSkVaW': ['conversation/ConversationRoot', 'root'],
+  'uV2eYG': ['conversation/InputBar', 'root', 'primary', 'add'],
+  'wSkVaW': ['conversation/ConversationRoot', 'root', 'header', 'tab'],
   'xzv4MW': ['chat/MessageIconActions', 'action'],
   'zGbnIq': ['settings-models/ModelsSection', 'accountStatus'],
 };
@@ -46,8 +46,8 @@ const aliases = new RegExp('\\.(' + Object.keys(modules).join('|') + ')_([\\w-]+
 const shared = Symbol.for('dsh.appearance.host-styles.v1');
 
 const sources = new Map();
-for (const [alias, [module, anchor]] of Object.entries(modules)) {
-  const entry = { alias, pattern: new RegExp('\\.([\\w-]+)_' + anchor + '(?![\\w-])') };
+for (const [alias, [module, ...anchors]] of Object.entries(modules)) {
+  const entry = { alias, pattern: new RegExp('\\.([\\w-]+)_(?:' + anchors.join('|') + ')(?![\\w-])') };
   for (const owner of ['@deepseek-ai/dsh-client-ui-', 'oh-my-dsh/']) sources.set(owner + module + '.module.css', entry);
 }
 

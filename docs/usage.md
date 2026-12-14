@@ -60,7 +60,7 @@
 
 ## 工具
 
-OMD 保留 DSH 原有的工具、权限和取消方式。OMD-PTC 模式下，AI 通过 `run_code` 在一段程序里调用多个工具，后台任务的查看和停止（`job_output`、`job_list`、`job_kill`、`runtime_status`）仍可直接调用。
+OMD 保留 DSH 原有的工具、权限和取消方式。OMD-PTC 模式下，AI 通过 `run_code` 在一段程序里调用多个工具，后台任务的查看和停止（`job_output`、`job_list`、`job_kill`、`runtime_status`）在宿主支持且开启后台优化时也可直接调用。
 
 `run_code` 默认最长运行 120 秒，单次最多 600 秒。超时或取消会返回明确的错误；如果上一次调用还没收尾，同一会话会先等它结束再接受新的调用。
 

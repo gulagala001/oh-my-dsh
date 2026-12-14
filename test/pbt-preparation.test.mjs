@@ -98,7 +98,7 @@ test('user evidence is exact, time-bounded and excluded from factual replacement
     const input = candidateInput(s, segment, 3);
     assert.deepEqual(input.summary_scope.event_seqs, facts.map(e => e.seq));
     assert.deepEqual(input.user_messages.map(row => row.text), ['before', ...messages].slice(-8));
-    assert.deepEqual(input.decision_sources.map(row => row.quotes.join('')), ['before', ...messages]);
+    assert.deepEqual(input.decision_sources.map(row => row.quotes.join('')), ['before', ...messages].filter(value => value.trim()));
     assert.deepEqual(input.reference.map(row => row.seq), [before.seq]);
     assert.deepEqual(input.segment.filter(x => x.reference_only).map(x => x.seq), userEvents.map(row => row.seq));
     assert(input.segment.at(-1).protected);

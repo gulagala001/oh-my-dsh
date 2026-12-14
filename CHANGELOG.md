@@ -1,3 +1,31 @@
+# Oh My DSH 1.10.3 · DSH 0.3.0-rc.1
+
+[中文](#zh-1103) · [English](#en-1103)
+
+<a id="zh-1103"></a>
+
+## 中文
+
+- 修复纯图片和空白消息被列为用户决定引用来源的问题，原消息和附件仍保留。引用索引错误会提示具体原因，自动压缩成功后不再把上一次错误带到下一批。
+- 修复部分导入皮肤在会话、侧栏、设置和按钮上不生效的问题。高级外观设置也能识别新版界面部件。
+- 开启“降低透明与动态效果”后保留静态壁纸，暂时关闭背景模糊。关闭开关后恢复原有模糊度。
+
+<a id="en-1103"></a>
+
+## English
+
+- Excluded image-only and blank messages from decision quotes while retaining original messages and attachments. Invalid quote indexes now include a specific reason. Auto Compact clears retry feedback after each successful window.
+- Fixed imported skins and advanced appearance settings for conversation views, sidebars, settings and buttons across host layouts.
+- Keep static wallpapers visible with reduced effects enabled. Wallpaper blur resumes at its saved level when the setting is turned off.
+
+## 安装 / Installation
+
+DSH **0.3.0-rc.1** · Node.js **^24.22.3 || >=26.13.1**
+
+[固定安装包 / Install package](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.3/oh-my-dsh-0.3.0-rc.1.omd.1.10.3.tgz) · [SHA256SUMS](https://github.com/gulagala001/oh-my-dsh/releases/download/v0.3.0-rc.1.omd.1.10.3/SHA256SUMS)
+
+---
+
 # Oh My DSH 1.10.2 · DSH 0.3.0-rc.1
 
 [中文](#zh-1102) · [English](#en-1102)

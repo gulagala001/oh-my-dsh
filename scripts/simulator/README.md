@@ -29,7 +29,7 @@ pnpm simulate --all
 | `storage-failure` | 注入文件写入 `EIO`、错误结果与修复后的实际文件 |
 | `context-enhancement` | 主动异步前缀、无工具副作用、引用与迟到结果、原文搜索 |
 | `context-adaptive-auto` | 事件触发的后台整理、去重、用量与下次请求应用 |
-| `ptc-background-controls` | PTC 实际任务控制、输出读取、停止与当前运行状态 |
+| `ptc-background-controls` | 标准预设和 PTC 前台命令回传、后台任务查询与取消，按宿主能力验证直控或 SDK 路径 |
 
 ## Web 界面与探索
 

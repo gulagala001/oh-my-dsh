@@ -13,7 +13,7 @@ For other plugins, follow their installation instructions.
 ## Who owns the tools
 
 - DSH manages tool registration, the SDK, scheduling, permissions, cancellation and plugin scopes.
-- OMD only provides PTC inside its own presets: business tools go through `run_code`, and the four background-job tools stay directly callable.
+- OMD only provides PTC inside its own presets: business tools go through `run_code`, and the four background-job tools also support direct calls when the host provides this capability and background optimization is on.
 - A tool visible in `standard` is not necessarily visible in every preset; check the actual scope.
 - Removing OMD only withdraws what OMD added. Wrappers, registrations and shared slots added later by third parties stay, and your original settings are not rewritten.
 

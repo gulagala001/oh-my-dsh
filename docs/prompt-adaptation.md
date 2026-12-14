@@ -43,7 +43,7 @@ OMD 把主提示词、工具说明和动态提醒分别接进 DSH 的执行流�
 ## 执行模式
 
 - **普通模式**：原生工具调用。
-- **OMD-PTC**：业务工具在 `run_code` 里组合调用，`job_output`、`job_list`、`job_kill`、`runtime_status` 保持直接调用。说明文字按实际的 SDK 参数、返回值和运行时语法生成。
+- **OMD-PTC**：业务工具在 `run_code` 里组合调用，`job_output`、`job_list`、`job_kill`、`runtime_status` 在宿主支持且开启后台优化时也可直接调用。说明文字按实际的 SDK 参数、返回值和运行时语法生成。
 - `run_code` 没写外层 `timeoutMs` 时，从 DSH 默认预算开始，按里面工具声明的超时延长，但不超过上限；写了就按写的算。`runtime_status` 能看到当前预算和剩余时间。
 
 **Ultra** 有 Workflow、Agent Team、自由三种方式，默认自由，推理档位优先 `xhigh`。三种共用一份质量要求：结果要充分、正确、有依据，能独立推进的工作及时派给子智能体，主代理负责整合。Workflow 按实际依赖安排顺序；Agent Team 用 DSH 自带的团队功能，DSH 没开时这个选项不显示，已保存的选择会暂时按自由处理。只有 Workflow 会注入工作流编写参考。见 [Ultra 与 Workflow](workflow.md)。

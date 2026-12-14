@@ -41,7 +41,7 @@ Intel Mac、Linux ARM64、Windows ARM64 没有安装包。
 装好后直接提文件或命令任务，比如"找出项目里读取配置的地方""读这份 DOCX 的正文""运行构建并报告错误"。工具按当前会话的工作目录、权限和沙箱执行，需要审批的照常审批。
 
 - **普通模式**：一开始只有 `ops_read_files`、`ops_discover_tools` 和 `ops_bash`，其他工具用到时再加载。
-- **PTC 模式**：在 `run_code` 里通过 SDK 调用。`job_output`、`job_list`、`job_kill`、`runtime_status` 仍可直接调用。
+- **PTC 模式**：在 `run_code` 里通过 SDK 调用。`job_output`、`job_list`、`job_kill`、`runtime_status` 在宿主支持且开启后台优化时也可直接调用。
 - **原生工具**：默认不替换 DSH 自带的 `read`／`glob`／`grep`。
 - **面板**：`dsh-ops/panel` 和 `dsh-ops/tui` 默认关闭，需要时在插件配置里打开。
 

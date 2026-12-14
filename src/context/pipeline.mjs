@@ -458,7 +458,7 @@ export class ContextPipeline {
         s.prepareRetryAt = Date.now() + delay; this.store.save(s);
         if (s.failures.prepare.count <= this.config().backgroundMaxRetries) this.arm(agent, delay, 'prepare');
         else this.store.notice(s, this.waitsForMain(s, 'prepare') ? '预处理短重试已用尽，等待主会话请求成功后自动恢复；原文保留，也可手动重新准备。'
-          : validationFailure ? '预处理回复校验未通过；等待新增事件达到正常间隔后自动重试，原文保留，也可手动重新准备。'
+          : validationFailure ? `${e.code === 'PREPARE_VALIDATION' ? e.message : '预处理回复校验未通过'}。原文保留，新增事件达到正常间隔后自动重试，也可手动重新准备。`
             : '预处理已达到自动重试上限；原文保留，可手动重新准备。');
       }
     }).finally(() => { this.jobs.delete(key); this.controllers.delete(key); });

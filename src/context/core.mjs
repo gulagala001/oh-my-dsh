@@ -57,6 +57,21 @@ export function decisionQuotes(text) {
   }
   return quotes;
 }
+function indexedQuote(source, index, field) {
+  const { seq, quotes } = source;
+  const available = Array.isArray(quotes) ? quotes.length : 0;
+  if (Number.isSafeInteger(index) && index >= 0 && index < available) return quotes[index];
+
+  // Keep the JSON type visible without logging arbitrary model-supplied objects.
+  const preview = typeof index === 'string' ? JSON.stringify(index.slice(0, 40))
+    : Array.isArray(index) ? '[array]' : index && typeof index === 'object' ? '[object]' : String(index);
+  const actual = preview.slice(0, textBoundary(preview, 40));
+  const details = { seq, actual, available };
+  if (!available) invalidPrepared(field, `序号 ${seq} 没有可引用的文本（收到 ${actual}），请删除这条决定`, { ...details, reason: 'no-quote' });
+  const integer = Number.isSafeInteger(index);
+  invalidPrepared(field, `序号 ${seq} 的索引${integer ? '越界' : '必须是整数'}（收到 ${actual}），有效范围为 0 到 ${available - 1}`,
+    { ...details, reason: integer ? 'index-out-of-range' : 'invalid-index-type' });
+}
 export function assertPreparationTools(result, allowed) {
   const calls = result?.blocks?.filter(block => block.type === 'tool-call') || [];
   if (!calls.length || (allowed && calls.length === 1 && calls[0].name === allowed)) return;
@@ -79,14 +94,12 @@ export function validatePrepared(value, decisionSources = []) {
     if (!d || typeof d.text !== 'string' || !d.text.trim()) invalidPrepared(`${prefix}.text`,'必须是非空字符串', {reason:'empty-or-type'});
     if (d.text.length > 1200) invalidPrepared(`${prefix}.text`,`长度 ${d.text.length} 超过上限 1200`, {reason:'too-long',actual:d.text.length,limit:1200});
     if (!Number.isSafeInteger(d.seq)) invalidPrepared(`${prefix}.seq`,'必须是本批原话的整数序号', {reason:'type'});
-    if (!sources.has(d.seq)) invalidPrepared(`${prefix}.seq`,`${d.seq} 不在本批真实用户原话中`, {reason:'missing-source',seq:d.seq});
+    if (!sources.has(d.seq)) invalidPrepared(`${prefix}.seq`,`${d.seq} 不在本批可引用的 decision_sources 中，请删除这条决定`, {reason:'missing-source',seq:d.seq});
     const source = sources.get(d.seq);
     let quote = d.quote;
     if (Object.hasOwn(d, 'quoteIndex')) {
       if (Object.hasOwn(d, 'quote')) invalidPrepared(`${prefix}.quoteIndex`,'不能同时指定原话和引用索引', {reason:'ambiguous-source',seq:d.seq});
-      if (!Number.isSafeInteger(d.quoteIndex) || d.quoteIndex < 0 || !Array.isArray(source.quotes) || d.quoteIndex >= source.quotes.length)
-        invalidPrepared(`${prefix}.quoteIndex`,'必须选择该用户原话 quotes 数组中的有效索引', {reason:'missing-quote',seq:d.seq});
-      quote = source.quotes[d.quoteIndex];
+      quote = indexedQuote(source, d.quoteIndex, `${prefix}.quoteIndex`);
     }
     if (typeof quote !== 'string' || !quote.trim()) invalidPrepared(`${prefix}.quote`,'必须包含非空的用户原话', {reason:'empty-or-type',seq:d.seq});
     if (quote.length > 600) invalidPrepared(`${prefix}.quote`,`长度 ${quote.length} 超过上限 600，请摘录更短的连续原话`, {reason:'too-long',seq:d.seq,actual:quote.length,limit:600});
@@ -424,7 +437,8 @@ export function candidateInput(session, events, lookback) {
     if (message) reference.push({ seq: e.seq, type: e.type, text: materialText(message.content, e.seq) });
   }
   return { summary_scope: { source: 'segment', event_seqs: events.filter(e => visible.has(e.seq)).map(e => e.seq), reference_only_fields: ['reference', 'user_messages'] },
-    decision_sources: Array.from(sources.values(), e => ({ seq: e.seq, quotes: decisionQuotes(textBlocks(e.data.content)) })),
+    decision_sources: Array.from(sources.values(), e => ({ seq: e.seq, quotes: decisionQuotes(textBlocks(e.data.content)) }))
+      .filter(source => source.quotes.some(quote => quote.trim())),
     reference, user_messages: recent.reverse(), segment: material };
 }
 export function coordinatorInput(session, state, cfg) {

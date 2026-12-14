@@ -67,6 +67,28 @@ async function fixture(t) {
   return { pipeline, agent, session, control, state: pipeline.state(session) };
 }
 
+test('Auto Compact consumes a rejected quote only on the retried window', async t => {
+  const { pipeline, agent, session, control, state } = await fixture(t);
+  control.config.digestWindow = 2;
+  session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'New request.' }] }), { surfaceOp: 'append' });
+  session.append('assistant/message', { turn: 2, step: 1, message: { id: 'next', role: 'assistant', source: { kind: 'model', model: 'fixture' },
+    content: [{ type: 'text', text: 'New observations. '.repeat(600) }] } }, { surfaceOp: 'append' });
+  const inputs = [];
+  pipeline.hub.call = async (_agent, _kind, request) => {
+    const input = JSON.parse(request.messages[0].content[0].text);
+    inputs.push(input);
+    const decisions = inputs.length === 1 ? [{ text: 'Keep request', seq: input.decision_sources[0].seq, quoteIndex: '0' }] : [];
+    return { blocks: [{ type: 'tool-call', name: 'prepare_segment', arguments: { summary: 'Read observations.', documents: [], decisions } }] };
+  };
+  await pipeline.autoCompact.check(agent);
+  await pipeline.autoCompact.check(agent);
+  assert.deepEqual(inputs.map(row => row.summary_scope.event_seqs), [[1], [1], [3]]);
+  assert.equal(inputs[1].previous_rejection_details.reason, 'invalid-index-type');
+  assert.equal(inputs[2].previous_rejection_details, undefined);
+  assert.equal(inputs[2].previous_rejection, undefined);
+  assert.equal(state.records.length, 2);
+});
+
 test('input budget defers unchanged work without failures or repeated notices, and retries changed budgets and routes', async t => {
   const { pipeline: p, agent, session, control, state: s } = await fixture(t);
   control.error = Object.assign(Error('request exceeds input budget'), { code: 'INPUT_BUDGET_EXCEEDED' });

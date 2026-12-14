@@ -1,4 +1,4 @@
-import { nativeInputShell, standaloneInput } from './format.mjs';
+import { nativeInputShell, standaloneInput, parts, sessionRow } from './format.mjs';
 
 // Explicit visual overrides: omitted values always follow the selected theme.
 export const fontChoices = {
@@ -73,6 +73,7 @@ export function advancedTokens(settings) {
   }
   return tokens;
 }
+const settingsPanel = `:is(${parts['settings-shell']})`;
 const scope = 'html[data-omd-custom][data-appearance]';
 const rule = (selector, declarations, prefix = scope) => `${prefix} :is(${selector}){${declarations}}`;
 const paint = (selector, property, value, prefix) => rule(selector, `${property}:${value} !important;`, prefix);
@@ -84,19 +85,19 @@ export function advancedCss(settings) {
       'font-ui': ['body, button, input, select, textarea, .tx-app, .cx-settings, .tx-wordmark, .YDXeBa_title', 'font-family'],
       'font-body': ['[data-chat-flow-kind], .hWmORq_body, .Sixlwa_bubble, .tx-cu-user-bubble, [data-composer-input]', 'font-family'],
       'font-mono': ['pre, code, pre code', 'font-family'],
-      'font-size': ['[data-omd-surface="sidebar"], .YDXeBa_title, .VOzbGW_panel, .omd-appearance-row, .tx-app, .cx-settings, .tx-workbench', 'font-size'],
+      'font-size': [`[data-omd-surface="sidebar"], .YDXeBa_title, ${settingsPanel}, .omd-appearance-row, .tx-app, .cx-settings, .tx-workbench`, 'font-size'],
       'body-size': ['[data-chat-flow-kind], .hWmORq_body, .Sixlwa_bubble, .tx-cu-user-bubble, [data-composer-input]', 'font-size'],
       'code-size': ['pre, code, pre code', 'font-size'],
       'line-height': ['[data-chat-flow-kind], .hWmORq_body, .Sixlwa_bubble, [data-composer-input]', 'line-height'],
-      'radius-control': [`button:not([role=switch]), select:not(.cx-scope-chip select), ${nativeInputShell}, ${standaloneInput}:not([type=checkbox]):not([type=radio]):not([type=range]):not([data-composer-input]), .YDXeBa_sessionRow`, 'border-radius'],
-      'radius-panel': ['.VOzbGW_panel, [role=menu], dialog, .omd-set-card, [data-sidebar-right-panel][data-sidebar-right-open]', 'border-radius'],
+      'radius-control': [`button:not([role=switch]), select:not(.cx-scope-chip select), ${nativeInputShell}, ${standaloneInput}:not([type=checkbox]):not([type=radio]):not([type=range]):not([data-composer-input]), ${sessionRow}`, 'border-radius'],
+      'radius-panel': [`${settingsPanel}, [role=menu], dialog, .omd-set-card, [data-sidebar-right-panel][data-sidebar-right-open]`, 'border-radius'],
       'radius-composer': ['[data-composer-card]', 'border-radius'],
       'radius-message': ['.Sixlwa_bubble, .tx-cu-user-bubble', 'border-radius'],
-      'border-width': ['[data-composer-card], .VOzbGW_panel, .omd-set-card, pre', 'border-width'],
-      shadow: ['[data-composer-card], .VOzbGW_panel, [role=menu], [data-sidebar-right-panel][data-sidebar-right-open]', 'box-shadow'],
+      'border-width': [`[data-composer-card], ${settingsPanel}, .omd-set-card, pre`, 'border-width'],
+      shadow: [`[data-composer-card], ${settingsPanel}, [role=menu], [data-sidebar-right-panel][data-sidebar-right-open]`, 'box-shadow'],
     }[key];
     if (targets) css += paint(...targets, value);
-    if (key === 'body-size') css += rule('.wSkVaW_root', `--dsh-content-font-size:${value};--dsh-content-font-size-secondary:calc(${value} - 2px);`);
+    if (key === 'body-size') css += rule(parts.conversation, `--dsh-content-font-size:${value};--dsh-content-font-size-secondary:calc(${value} - 2px);`);
     if (key === 'panel-blur') css += paint('[data-composer-card], [data-sidebar-right-panel][data-sidebar-right-open]', 'backdrop-filter', `blur(${value})`, `${scope}:not([data-omd-reduce-effects])`);
   }
   for (const mode of ['light', 'dark']) {
@@ -108,17 +109,17 @@ export function advancedCss(settings) {
       css += paint(selectors, 'background', p[key], `${prefix}[data-omd-background="${wallpaperScope === 'sidebar' ? 'conversation' : 'sidebar'}"]`);
       if (key === 'sidebar' || key === 'conversation') css += rule(key === 'sidebar' ? '[data-omd-surface="sidebar-column"]' : '[data-omd-surface="conversation"]', `--omd-background-panel:color-mix(in srgb, ${p[key]} var(--omd-panel-opacity), transparent);`, prefix);
     };
-    if (p.selected) css += paint('.YDXeBa_sessionRow.YDXeBa_selected, .VOzbGW_navCell[aria-current], .cx-tabs button[aria-current=page], .tx-tabs button[aria-selected=true]', 'background', p.selected, prefix);
-    if (p.hover) css += paint('.YDXeBa_sessionRow:not(.YDXeBa_selected):hover, .hHd-Xa_newSession:hover, .hHd-Xa_panelRow:hover', 'background', p.hover, prefix);
+    if (p.selected) css += paint(`${sessionRow}:is(.YDXeBa_selected,[aria-selected=true]), :is(${parts['settings-nav-item']})[aria-current], :is(${parts.tab}):is([aria-current=page],[aria-selected=true])`, 'background', p.selected, prefix);
+    if (p.hover) css += paint(`${sessionRow}:not(.YDXeBa_selected,[aria-selected=true]):hover, :is(.hHd-Xa_newSession, .hHd-Xa_panelRow, [data-omd-nav-part="create"], [data-omd-nav-part="panel"]):hover`, 'background', p.hover, prefix);
     if (p.bg) css += paint('body, [data-omd-surface="frame"]', 'background', p.bg, `${prefix}:not([data-omd-background])`);
     region('sidebar', '[data-omd-surface="sidebar"]', 'sidebar');
-    region('conversation', '[data-omd-surface="conversation"], .wSkVaW_root, .wSkVaW_body', 'conversation');
-    region('header', '.wSkVaW_header', 'conversation');
+    region('conversation', `[data-omd-surface="conversation"], ${parts.conversation}, .wSkVaW_body`, 'conversation');
+    region('header', parts.header, 'conversation');
     region('composer', '[data-composer-card]', 'conversation');
     if (p.composer) css += paint('[data-composer-card]', 'background', `color-mix(in srgb, ${p.composer} var(--omd-panel-opacity), transparent)`, `${prefix}[data-omd-background]:not([data-omd-background="sidebar"])`);
     for (const [key, selectors, property = 'background'] of [
       ['workbench', '.tx-workbench, .cx-integrated, [data-sidebar-right-panel][data-sidebar-right-open], [data-sidebar-right-panel][data-sidebar-right-open] [data-omd-surface="workbench-body"]'],
-      ['surface-solid', '.VOzbGW_panel, .VOzbGW_content, .VOzbGW_options, [role=menu], dialog'],
+      ['surface-solid', `${settingsPanel}, ${parts['settings-content']}, [role=menu], dialog`],
       ['code-bg', 'pre, code:not(pre code)'], ['user-bg', '.Sixlwa_bubble, .tx-cu-user-bubble'],
       ['user-text', '.Sixlwa_bubble, .tx-cu-user-bubble', 'color'], ['tool-bg', '[data-disclosure-row], .tx-cu-card-heading'],
     ]) if (p[key]) css += paint(selectors, property, p[key], prefix);

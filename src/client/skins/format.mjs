@@ -56,21 +56,28 @@ export const nativeInputShell = ':is(span[class*="_wrap"]:has(> input[class*="_i
 export const standaloneInput = `input:not(${nativeInputShell} > input)`;
 const textInput = `${standaloneInput}:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-composer-input])`;
 
-// Semantic aliases are owned by OMD, not by skin authors. Host module names stay here.
+// setHostStyle resolves module classes when their owning stylesheets are
+// available. Keep structural hooks for desktop and deferred stylesheet loads.
+const settingsPanel = '[data-shortcut-modal="settings"]';
+const sendButton = '.uV2eYG_primary, [data-composer-card] button[class$="_primary"]';
+const nativeControls = ':is(.omd-settings,.omd-appearance,.omc-console)';
+export const sessionRow = ':is(.YDXeBa_sessionRow, [data-row-key^="session:"])';
 export const parts = {
-  sidebar: '[data-omd-surface="sidebar"]', header: '.wSkVaW_header', conversation: '.wSkVaW_root',
+  sidebar: '[data-omd-surface="sidebar"]',
+  header: '.wSkVaW_header, header:has(> [data-conversation-header-leading])',
+  conversation: '.wSkVaW_root, [data-phase]:has(> header > [data-conversation-header-leading])',
   composer: '[data-composer-card]', input: '[data-composer-input]',
-  tool: '[data-disclosure-row]', workbench: '.tx-workbench, .cx-integrated',
+  tool: '[data-disclosure-row]', workbench: '.tx-workbench, .cx-integrated, [data-omd-surface="workbench-body"]',
   settings: '.cx-settings, .omd-appearance', dialog: '[role="dialog"], dialog',
   menu: '[role="menu"]', code: 'pre, code', button: 'button',
-  'settings-shell': '.VOzbGW_panel', 'settings-nav': '.VOzbGW_nav',
-  'settings-nav-item': '.VOzbGW_navCell',
-  'settings-content': '.VOzbGW_content, .VOzbGW_options',
+  'settings-shell': `.VOzbGW_panel, ${settingsPanel}`, 'settings-nav': `.VOzbGW_nav, ${settingsPanel} > nav`,
+  'settings-nav-item': `.VOzbGW_navCell, ${settingsPanel} > nav > div > button`,
+  'settings-content': `.VOzbGW_content, .VOzbGW_options, ${settingsPanel} > [class$="_options"]`,
   'settings-row': '.omd-appearance-row, .omd-set-row',
-  'settings-tabs': '.cx-tabs, .tx-tabs',
-  tab: '.cx-tabs > button, .tx-tabs > button, .wSkVaW_tab',
-  segments: '.cx-segments, .tx-segments',
-  segment: '.cx-segments > button, .tx-segments > button',
+  'settings-tabs': '.cx-tabs, .tx-tabs, .omd-settings [role="tablist"], .omc-nav',
+  tab: '.cx-tabs > button, .tx-tabs > button, .wSkVaW_tab, :is([data-conversation-tabs], .omd-settings) [role="tab"], .omc-nav > button',
+  segments: '.cx-segments, .tx-segments, .omd-native-segments',
+  segment: '.cx-segments > button, .tx-segments > button, .omd-native-segments > button, .omd-native-segments [role="tab"]',
   // The scope chip owns its border and focus ring; its select is an unboxed label.
   'form-control': `${nativeInputShell}, select:not(.cx-scope-chip select), ${textInput}, textarea:not([data-composer-input])`,
   'field-input': `${nativeInputShell}, ${textInput}:not([type="file"]), textarea:not([data-composer-input])`,
@@ -78,13 +85,13 @@ export const parts = {
   switch: 'input[role="switch"], button[role="switch"]',
   'file-input': 'input[type="file"]',
   savebar: '.omd-set-actions, .omd-appearance-actions',
-  'button-primary': '.uV2eYG_primary',
-  'button-quiet': '.tx-button.tx-quiet',
-  'icon-button': '.tx-icon-button, .uV2eYG_add, .VOzbGW_close',
-  send: '.uV2eYG_primary',
-  'sidebar-row': '.YDXeBa_sessionRow, .hHd-Xa_newSession',
+  'button-primary': `${sendButton}, ${nativeControls} button[class*="_button"][class*="_primary"]`,
+  'button-quiet': `.tx-button.tx-quiet, ${nativeControls} button[class*="_button"][class*="_ghost"]`,
+  'icon-button': `.tx-icon-button, .omc-icon-btn, .uV2eYG_add, .VOzbGW_close, [data-composer-card] button[class$="_add"], ${settingsPanel} > div > button[class$="_close"]`,
+  send: sendButton,
+  'sidebar-row': `${sessionRow}, .hHd-Xa_newSession, [data-omd-nav-part="create"], [data-omd-surface="sidebar"] button[class$="_newSession"]`,
   'message-user': '.Sixlwa_bubble, .tx-cu-user-bubble',
-  'process-toggle': '.tx-cu-group-toggle, .omd-record-toggle',
+  'process-toggle': '.tx-cu-group-toggle, .omd-record-toggle, [data-step-process] button[data-process-activity]',
   'tool-group': '[data-step-process-body]',
   'tool-row': '[data-disclosure-row], .tx-cu-card-heading, .CY-8Ka_root, .o3BgMG_row',
   'code-block': 'pre', 'code-inline': 'code:not(pre code)',

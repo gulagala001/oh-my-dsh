@@ -60,7 +60,7 @@ Workflow 的 [`+500k` 输出目标](workflow.md#输出-token-目标) 是另一�
 
 ## OMD-PTC
 
-开启后台优化后，在 OMD-PTC 会话里 `job_output`、`job_list`、`job_kill`、`runtime_status` 可以直接调用，其他工具仍通过 `run_code`，权限和取消不变。相对路径跟随当前执行目录。
+OMD-PTC 通过 `run_code` 调用工具。宿主支持且开启后台优化时，`job_output`、`job_list`、`job_kill`、`runtime_status` 也可以直接调用。如果工具列表里只有 `run_code`，请在程序里用 `await tools.job_list({})` 等 SDK 方法。权限和取消规则不变。相对路径跟随当前执行目录。
 
 ```js
 return await tools.bash({

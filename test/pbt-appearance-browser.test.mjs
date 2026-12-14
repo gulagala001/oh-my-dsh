@@ -161,6 +161,54 @@ test('theme handoffs restore prior markers, preserve independent edits and retir
   }
 });
 
+test('imported component rules follow host markers and late desktop styles without matching unrelated classes', async t => {
+  const page = await surface(t);
+  const failures = await page.evaluate(async () => {
+    const runtime = testSkin(), errors = [];
+    document.body.insertAdjacentHTML('beforeend', `
+      <main data-phase="active" id="conversation"><header id="header"><div data-conversation-header-leading></div>
+        <div data-conversation-tabs><button id="tab" role="tab" aria-selected="true"></button></div></header>
+        <div data-composer-card><button id="button-primary" class="new_primary"></button></div>
+        <div data-step-process><button id="process-toggle" data-process-activity="tool"></button></div>
+        <div id="message-user" data-message-bubble></div>
+      </main>
+      <div id="sidebar-row" data-row-key="session:1" aria-selected="true"></div>
+      <div id="workbench" data-omd-surface="workbench-body"></div>
+      <div id="settings-shell" data-shortcut-modal="settings"><nav id="settings-nav"><div>
+        <button id="settings-nav-item" aria-current="true"></button></div></nav>
+        <div id="settings-content" class="new_options"><div class="omd-settings">
+          <button id="button-quiet" class="ui_button ui_ghost ui_sm"></button>
+          <button id="icon-button" class="omc-icon-btn"></button>
+          <div id="segments" class="omd-native-segments"><div id="settings-tabs" role="tablist">
+            <button id="segment" role="tab"></button>
+          </div></div>
+        </div></div>
+      </div>
+      <button class="foreign_primary" id="unrelated"></button><button class="desk_primary" id="late"></button>`);
+    const selected = ['tab', 'sidebar-row', 'settings-nav-item'];
+    const targets = [...document.querySelectorAll('[id]')].filter(el => !['late', 'other', 'unrelated'].includes(el.id));
+    const css = targets.map(({ id }, i) => `.omd [data-omd-part="${id}"]${selected.includes(id) ? '[data-omd-state="selected"]' : ''}{outline-offset:${i+1}px}`).join('\n');
+    const { tokens } = runtime.getSnapshot().skins[0];
+    runtime.import({ schemaVersion: 1, name: 'Desktop', id: 'desktop-test', version: '1', tokens, css });
+    targets.forEach((el, i) => {
+      if (getComputedStyle(el).outlineOffset !== (i + 1) + 'px') errors.push(el.id);
+    });
+    const sheet = document.createElement('style');
+    sheet.dataset.pluginCss = '@deepseek-ai/dsh-client-ui-conversation/InputBar.module.css';
+    sheet.textContent = '.desk_primary { display: flex }';
+    document.head.append(sheet);
+    await Promise.resolve();
+    if (getComputedStyle(document.getElementById('late')).outlineOffset === '0px') errors.push('late primary');
+    if (getComputedStyle(document.getElementById('unrelated')).outlineOffset !== '0px') errors.push('unrelated');
+    runtime.setAdvanced({ enabled: true, light: { header: '#123456', selected: '#456789' } });
+    if (getComputedStyle(document.getElementById('header')).backgroundColor !== 'rgb(18, 52, 86)') errors.push('advanced header');
+    if (getComputedStyle(document.getElementById('sidebar-row')).backgroundColor !== 'rgb(69, 103, 137)') errors.push('advanced selection');
+    runtime.dispose();
+    return errors;
+  });
+  assert.deepEqual(failures, []);
+});
+
 test('imported palette names keep their identity through selection, reload and removal', async t => {
   const page = await surface(t);
   const failures = await page.evaluate(() => {
@@ -400,6 +448,11 @@ test('wallpaper visibility and editor controls remain independent for every skin
   const page = await surface(t);
   const result = await page.evaluate(async () => {
     const runtime = testSkin();
+    const sidebarSheet = document.createElement('style');
+    sidebarSheet.dataset.pluginCss = '@deepseek-ai/dsh-client-ui-sidebar/SidebarRoot.module.css';
+    sidebarSheet.textContent = '.desktop_root { background: white }';
+    document.head.append(sidebarSheet);
+    document.body.insertAdjacentHTML('beforeend', '<div><aside><div class="desktop_root"></div></aside><main></main><div data-rightbar-col></div><div data-shell-overlay></div></div>');
     const example = document.createElement('canvas');
     const file = new File([await new Promise(done=>example.toBlob(done))], 'paper.png', { type:'image/png' });
     const row = document.createElement('div');
@@ -407,6 +460,7 @@ test('wallpaper visibility and editor controls remain independent for every skin
     document.body.append(row);
     const problems = [];
     await runtime.background.upload(file);
+    await runtime.background.update({ blur: 12 });
     const url = runtime.getSnapshot().background.url;
     if (!url?.startsWith('blob:')) problems.push('upload');
     for (const {id, layout} of runtime.getSnapshot().skins) {
@@ -414,12 +468,17 @@ test('wallpaper visibility and editor controls remain independent for every skin
       for (const reduced of [true, false, true]) {
         runtime.reduceEffects(reduced);
         const layer = document.querySelector('[data-omd-background-layer]');
-        const show = !reduced && layout !== 'glyph-motion';
+        const show = layout !== 'glyph-motion';
+        if (show && getComputedStyle(layer.firstElementChild).filter !== (reduced ? 'blur(0px)' : 'blur(12px)')) problems.push([id, 'blur', reduced]);
         if (getComputedStyle(row).display !== 'flex') problems.push([id, 'controls']);
         if (Boolean(layer && !layer.hidden) !== show || document.documentElement.hasAttribute('data-omd-background') !== show) problems.push([id, 'visibility']);
         if (runtime.getSnapshot().background.url !== url) problems.push([id, 'lost image']);
       }
     }
+    runtime.select('codex-desktop');
+    await runtime.background.update({ scope: 'sidebar' });
+    const layer = document.querySelector('[data-omd-background-layer]');
+    if (layer.hidden || layer.parentElement.tagName !== 'ASIDE' || getComputedStyle(document.querySelector('.desktop_root')).backgroundColor !== 'rgba(0, 0, 0, 0)') problems.push('sidebar obscured');
     runtime.reduceEffects(false); runtime.select('default');
     await runtime.background.clear();
     if (document.documentElement.hasAttribute('data-omd-background')) problems.push('clear');

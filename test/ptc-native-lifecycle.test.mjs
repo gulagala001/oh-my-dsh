@@ -30,7 +30,9 @@ async function fixture(t, executionMode = 'per-call', adaptive = false) {
   await ctx.plugin(NodePtcRuntime, { executionMode, timeoutMs: 500, maxTimeoutMs: 1500, graceMs: 25 });
   await ctx.plugin(ToolRuntime);
   await ctx.plugin(await load('tool-executor-ptc'));
-  if (process.env.OMD_PTC_BASELINE !== '1') installPtcLifecycle(ctx, { cleanupMs: 50, adaptiveBudgets: () => adaptive });
+  // The adaptive tests immediately reuse the retained worker. Allow its
+  // cooperative stop receipt to arrive under load. Stall tests keep 50 ms.
+  if (process.env.OMD_PTC_BASELINE !== '1') installPtcLifecycle(ctx, { cleanupMs: adaptive ? 500 : 50, adaptiveBudgets: () => adaptive });
   await new Promise(resolve => setImmediate(resolve));
   let sequence = 0, probes = 0;
   ctx.tools.register({ name: 'probe', description: 'Native PTC round trip', parameters: { type: 'object', properties: {} },
